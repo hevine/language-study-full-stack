@@ -60,6 +60,7 @@ const { grammarLibrary, similarGrammarPairs } = await import('../server/src/cont
 const { vocabKnowledge } = await import('../server/src/content/knowledge/vocab');
 const { JLPT_WORDS } = await import('../server/src/content/jlptGraded');
 const { KO_GRADED_WORDS } = await import('../server/src/content/koGraded');
+const { GRADED_WORDS } = await import('../server/src/content/toeflGraded');
 const { getGrammarLibrary, grammarLevelsForPlan } = await import('../server/src/repositories/grammar');
 const { grammarPatternsFor } = await import('../server/src/services/grammarBook');
 const { CATALOG } = await import('../server/src/catalog');
@@ -450,6 +451,128 @@ try {
     });
   }
 
+  // ---- 2d-en. 英语词汇图谱：托福分级词库 → 图谱节点 → 主题/近反义关系边 ----
+  {
+    const words = GRADED_WORDS();
+    const derived = vocabKnowledge('en')!;
+    const vocabNodes = derived.nodes.filter((node) => node.kind === 'vocab');
+    const topicNodes = derived.nodes.filter((node) => node.kind === 'topic');
+    assert.equal(words.length, 1603, '托福分级词库应为 1603 条（教研主表 1600 + 题目回补 3）');
+    assert.equal(vocabNodes.length, words.length, '英语词汇节点数与词库条数不一致');
+    assert.equal(topicNodes.length, 29, '英语主题中枢应为 29 个');
+    assert.ok(
+      vocabNodes.every(
+        (node) =>
+          node.parent === 'en.vocab' &&
+          node.examId === 'toefl' &&
+          node.sectionKey === 'vocab' &&
+          ['L1', 'L2', 'L3', 'L4', 'L5'].includes(node.levelBand ?? ''),
+      ),
+      '英语词汇节点应挂在词汇技能下，带 toefl 考试与 L1–L5 级别',
+    );
+    assert.ok(
+      vocabNodes.every((node) => (node.meta as { detailed?: boolean }).detailed === true),
+      '1603 个英语词节点都应带精讲内容',
+    );
+
+    // 抽样核对落库：词形 / 音标 / 级别 / 中文释义 / 例句 / 频段
+    const sample = words.filter((_, index) => index % 200 === 0);
+    for (const word of sample) {
+      const row = db
+        .prepare('SELECT name, name_local, level_band, meta_json FROM knowledge_points WHERE id = ?')
+        .get(`en.vocab.${word.code.toLowerCase()}`) as
+        | { name: string; name_local: string; level_band: string; meta_json: string }
+        | undefined;
+      assert.ok(row, `英语词汇节点未落库：${word.code}`);
+      assert.equal(row.name, word.term, `${word.code} 词形不一致`);
+      assert.equal(row.name_local, word.ipa, `${word.code} 音标不一致`);
+      assert.equal(row.level_band, word.level, `${word.code} 级别不一致`);
+      const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+      assert.equal(meta.band, word.band, `${word.code} 频段不一致`);
+      assert.ok(typeof meta.cn === 'string' && meta.cn.length > 0, `${word.code} 缺中文释义`);
+      assert.ok(typeof meta.example === 'string' && meta.example.length > 0, `${word.code} 缺例句`);
+    }
+    for (const code of ['EN-V-0001', 'EN-V-1600', 'EN-V-1601', 'EN-V-1602', 'EN-V-1603']) {
+      assert.ok(
+        db.prepare('SELECT 1 FROM knowledge_points WHERE id = ?').get(`en.vocab.${code.toLowerCase()}`),
+        `词汇节点未落库：${code}`,
+      );
+    }
+    // 3 个回补词：节点、精讲内容与题目挂接都要到位
+    for (const [code, term] of [
+      ['EN-V-1601', 'rudimentary'],
+      ['EN-V-1602', 'ubiquitous'],
+      ['EN-V-1603', 'precipitate'],
+    ] as const) {
+      const row = db
+        .prepare('SELECT name, meta_json FROM knowledge_points WHERE id = ?')
+        .get(`en.vocab.${code.toLowerCase()}`) as { name: string; meta_json: string } | undefined;
+      assert.ok(row, `回补词节点未落库：${code}`);
+      assert.equal(row.name, term, `${code} 回补词形不一致`);
+      const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+      assert.ok(meta.cn && meta.example && meta.mnemonic, `${code} 回补词缺精讲字段`);
+      const linked = db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM question_knowledge qk
+             JOIN questions q ON q.id=qk.question_id
+            WHERE q.language='en' AND qk.knowledge_point_id = ?`,
+        )
+        .get(`en.vocab.${code.toLowerCase()}`) as { n: number };
+      assert.ok(linked.n > 0, `回补词 ${term} 没挂到对应词汇题`);
+    }
+
+    const nodeCount = count(
+      "SELECT COUNT(*) AS n FROM knowledge_points WHERE language='en' AND kind='vocab'",
+    );
+    assert.equal(nodeCount, words.length, '库里英语词汇节点数不对');
+    const related = count(
+      `SELECT COUNT(*) AS n FROM kp_edges e JOIN knowledge_points p ON p.id=e.from_id
+       WHERE p.language='en' AND p.kind='vocab' AND e.type='related'`,
+    );
+    const similar = count(
+      `SELECT COUNT(*) AS n FROM kp_edges e JOIN knowledge_points p ON p.id=e.from_id
+       WHERE p.language='en' AND p.kind='vocab' AND e.type='similar'`,
+    );
+    const oneWay = count(
+      `SELECT COUNT(*) AS n FROM kp_edges e JOIN knowledge_points p ON p.id=e.from_id
+       WHERE p.language='en' AND p.kind='vocab' AND e.type='similar'
+         AND NOT EXISTS (SELECT 1 FROM kp_edges r WHERE r.from_id=e.to_id AND r.to_id=e.from_id AND r.type='similar')`,
+    );
+    assert.equal(related, words.length, '每个英语词汇节点应有一条指向主题的 related 边');
+    assert.ok(similar > 0, '近义/反义关系边未落库');
+    assert.equal(oneWay, 0, '英语词汇近义边没有成对展开');
+    // 解析出来的近义关系必须两头都是词节点，不能挂到题型或主题上
+    const wrongTarget = count(
+      `SELECT COUNT(*) AS n FROM kp_edges e
+         JOIN knowledge_points f ON f.id=e.from_id
+         JOIN knowledge_points t ON t.id=e.to_id
+        WHERE e.type='similar' AND f.language='en' AND f.kind='vocab' AND t.kind<>'vocab'`,
+    );
+    assert.equal(wrongTarget, 0, '英语近义边指向了非词汇节点');
+    // 词汇题的词级关联：题型仍是主考点，词节点只做次要证据
+    const enVocabLinks = count(
+      `SELECT COUNT(*) AS n FROM question_knowledge qk
+         JOIN questions q ON q.id=qk.question_id
+         JOIN knowledge_points kp ON kp.id=qk.knowledge_point_id
+        WHERE q.language='en' AND q.status='active' AND kp.kind='vocab'`,
+    );
+    const enPrimaryVocab = count(
+      `SELECT COUNT(*) AS n FROM question_knowledge qk
+         JOIN questions q ON q.id=qk.question_id
+         JOIN knowledge_points kp ON kp.id=qk.knowledge_point_id
+        WHERE q.language='en' AND qk.is_primary=1 AND kp.kind='vocab'`,
+    );
+    assert.ok(enVocabLinks > 0, '英语词汇题没有任何词级关联');
+    assert.equal(enPrimaryVocab, 0, '英语题型已是主考点，词汇节点不能越位');
+    ok('英语词汇图谱：1603 词节点 + 29 主题 + 近/反义关系边完整', {
+      词汇节点: nodeCount,
+      主题节点: topicNodes.length,
+      related边: related,
+      similar边: similar,
+      词题关联: enVocabLinks,
+    });
+  }
+
   // ---- 2e. 日语题目按词形挂接词汇节点：诊断链路的作答证据来源 ----
   {
     const jaPool = db
@@ -674,6 +797,21 @@ try {
   assert.equal(again.recorded, 0, '回填不幂等');
   ok('历史作答回填完整且幂等', { 已交卷次数: doneAttempts.length });
 
+  // 老作答在题池补挂考点后也要进入诊断：掌握度行数应覆盖所有「用户 × 主考点」组合
+  const masteryPairs = count(
+    `SELECT COUNT(*) AS n FROM (
+       SELECT DISTINCT qa.user_id, qk.knowledge_point_id
+         FROM question_attempts qa
+         JOIN question_knowledge qk ON qk.question_id = qa.question_id AND qk.is_primary = 1
+        WHERE qa.is_correct IS NOT NULL
+     )`,
+  );
+  assert.ok(
+    count('SELECT COUNT(*) AS n FROM knowledge_mastery') >= masteryPairs,
+    '历史作答的主考点没有补算掌握度',
+  );
+  ok('历史作答按新挂接的主考点补算掌握度', { 用户考点组合: masteryPairs });
+
   // ---- 6. 交卷 → 逐题记录 → 掌握度 ----
   const TEST_USER = 'kp-check-user';
   const papers = listPapers('en');
@@ -798,6 +936,8 @@ try {
   for (const node of body.nodes as Array<{ kind: string }>) kinds[node.kind] = (kinds[node.kind] ?? 0) + 1;
   assert.equal(kinds.grammar, 200, '知识图谱接口应包含 200 个英语语法点');
   assert.equal(kinds.error_rule, 40, '知识图谱接口应包含 40 条英语错因规则');
+  assert.equal(kinds.vocab, 1603, '知识图谱接口应包含 1603 个英语词汇节点');
+  assert.equal(kinds.topic, 29, '知识图谱接口应包含 29 个英语主题节点');
   const koRes = await fetch(`${base}/knowledge/ko`);
   assert.equal(koRes.status, 200, `GET /knowledge/ko 返回 ${koRes.status}`);
   const koBody = (await koRes.json()) as {

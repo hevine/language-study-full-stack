@@ -4,6 +4,7 @@
  */
 import { GRADED_WORDS } from '../server/src/content/toeflGraded';
 import { enhancedCodes, enhancedOf } from '../server/src/content/toeflEnhanced';
+import { listLexEntries } from '../server/src/content/lexicon';
 
 const graded = new Map(GRADED_WORDS().map((word) => [word.code, word]));
 const codes = [...enhancedCodes()].sort();
@@ -38,16 +39,26 @@ for (const code of codes) {
   }
 }
 
-const pending = [...graded.values()].filter(
-  (word) => !enhancedCodes().has(word.code),
+// 没进增强层 ≠ 没精讲：早期精讲词库（toeflLexicon）已覆盖一批词，
+// 读取层会优先用它们。这里把两个口径分开，避免 95 条被误读成待补内容。
+const codesInLayer = enhancedCodes();
+const notInEnhancedLayer = [...graded.values()].filter(
+  (word) => !codesInLayer.has(word.code),
 ).length;
+const unified = new Map(listLexEntries('en').map((entry) => [entry.code, entry]));
+const missingDetailed = [...graded.values()].filter((word) => {
+  const entry = unified.get(word.code);
+  return !entry || !entry.cn || !entry.mnemonic || !entry.example || !entry.exampleCn;
+}).length;
+if (missingDetailed > 0) problems.push(`统一词库仍有 ${missingDetailed} 个词缺精讲字段`);
 
 console.log(
   JSON.stringify(
     {
       enhanced: codes.length,
       gradedTotal: graded.size,
-      remainingPending: pending,
+      notInEnhancedLayer,
+      missingDetailed,
       problems: problems.length,
       sample: problems.slice(0, 30),
     },

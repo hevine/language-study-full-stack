@@ -1,0 +1,5 @@
+[
+  { "code": "EN-V-1601", "cn": "初步的；粗糙的；基本的", "mnemonic": "rud(粗，参见 rude)+iment(名词后缀)→还处在粗胚阶段，「初步的、未加工的」。", "example": "The survey offered only a rudimentary account of how the ancient city was laid out.", "exampleCn": "这项调查只是初步说明了这座古城的布局。" },
+  { "code": "EN-V-1602", "cn": "无处不在的；随处可见的", "mnemonic": "ubi(拉丁 ubique，到处)+quitous→哪里都有，「无处不在的」；名词 ubiquity。", "example": "Smartphones have become ubiquitous on campus, changing how students take notes.", "exampleCn": "智能手机在校园里已无处不在，改变了学生记笔记的方式。" },
+  { "code": "EN-V-1603", "cn": "促使（某事突然发生）；沉淀物", "mnemonic": "pre(向前)+cip(头)+itate→头朝前冲下去，「促成突然发生」；气象里指降水。", "example": "A sudden policy change can precipitate a sharp decline in consumer confidence.", "exampleCn": "政策的突然变化可能引发消费者信心急剧下降。" }
+]

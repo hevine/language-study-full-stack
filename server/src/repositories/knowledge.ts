@@ -684,6 +684,31 @@ export function refreshMastery(userId: string, pointId: string, now: string): vo
 }
 
 /**
+ * 历史作答的掌握度补算。
+ *
+ * recordExamAttempt 只在「本次新增逐题记录」时刷新对应考点；题目后来才挂上考点
+ * （比如新增题型骨架、词形挂接规则）时，老作答不会重新触发刷新，诊断页就看不到
+ * 这些证据。启动期对齐完题池与回填后统一重算一次，幂等；只碰已有作答的主考点。
+ */
+export function refreshAttemptedMastery(): { pairs: number; points: number } {
+  const pairs = db
+    .prepare(
+      `SELECT DISTINCT qa.user_id AS userId, qk.knowledge_point_id AS pointId
+         FROM question_attempts qa
+         JOIN question_knowledge qk
+           ON qk.question_id = qa.question_id AND qk.is_primary = 1
+        WHERE qa.is_correct IS NOT NULL`,
+    )
+    .all() as Array<{ userId: string; pointId: string }>;
+  const now = new Date().toISOString();
+  for (const pair of pairs) refreshMastery(pair.userId, pair.pointId, now);
+  return {
+    pairs: pairs.length,
+    points: new Set(pairs.map((pair) => pair.pointId)).size,
+  };
+}
+
+/**
  * 历史回填：把已交卷的整卷作答拆成逐题记录。
  * 用户归属取 exam_attempts.user_id 原值，不依赖请求作用域（启动期没有请求）。
  */

@@ -1,5 +1,5 @@
 {
-  "source": "教研《托福分级词汇表》1600 词主表：L1–L5 各 320 词，编码 EN-V-0001–EN-V-1600",
+  "source": "教研《托福分级词汇表》1600 词主表（L1–L5 各 320） + 题目考点回补 3 词（scripts/toefl-supplement.json）；编码 EN-V-0001–EN-V-1603",
   "levels": [
     {
       "id": "L1",
@@ -23,13 +23,13 @@
       "id": "L4",
       "name": "L4 学术高频",
       "cefr": "C1",
-      "count": 320
+      "count": 322
     },
     {
       "id": "L5",
       "name": "L5 高难·低频",
       "cefr": "C2",
-      "count": 320
+      "count": 321
     }
   ],
   "words": [
@@ -17630,6 +17630,39 @@
       "theme": "统计",
       "forms": "—",
       "relations": "近 abundant, lavish；反 sparse；派 profusion n.",
+      "band": "低频",
+      "level": "L5"
+    },
+    {
+      "code": "EN-V-1601",
+      "term": "rudimentary",
+      "pos": "adj.",
+      "ipa": "/ˌruːdɪˈmentri/",
+      "theme": "社会",
+      "forms": "—",
+      "relations": "近 basic, elementary；派 rudiment n.",
+      "band": "低频",
+      "level": "L4"
+    },
+    {
+      "code": "EN-V-1602",
+      "term": "ubiquitous",
+      "pos": "adj.",
+      "ipa": "/juːˈbɪkwɪtəs/",
+      "theme": "科技",
+      "forms": "—",
+      "relations": "近 common, widespread；派 ubiquity n.",
+      "band": "中频",
+      "level": "L4"
+    },
+    {
+      "code": "EN-V-1603",
+      "term": "precipitate",
+      "pos": "v.",
+      "ipa": "/prɪˈsɪpɪteɪt/",
+      "theme": "气候",
+      "forms": "precipitates, precipitated, precipitating",
+      "relations": "近 trigger, cause；派 precipitation n., precipitous adj.",
       "band": "低频",
       "level": "L5"
     }

@@ -73,7 +73,7 @@ export const LEX_SOURCE: Record<LexLanguage, string> = {
 
 /**
  * 英语分级词的档位换算。
- * 精讲词优先用它在 1600 词表里的真实档位；不在表里的按旧 tier 兜底（basic→L1 / core→L3 / advanced→L5）。
+ * 精讲词优先用它在 分级词表里的真实档位；不在表里的按旧 tier 兜底（basic→L1 / core→L3 / advanced→L5）。
  * 旧的 basic / core / advanced 仍然接受，避免已有的词汇本与链接失效。
  */
 const EN_TIER_TO_GRADE: Record<WordTier, ToeflGrade> = {
@@ -155,7 +155,7 @@ export function lexLevels(language: LexLanguage): LexLevelMeta[] {
   const gradedWords = GRADED_WORDS();
   return GRADED_LEVELS().map((level) => {
     const gradedCount = gradedWords.filter((word) => word.level === level.id).length;
-    // 精讲词若已在 1600 表里，已计入 gradedCount，不能再加一次
+    // 精讲词若已在分级表里，已计入 gradedCount，不能再加一次
     const extra = TOEFL_WORDS.filter(
       (word) => !index.has(word.term.toLowerCase()) && gradeOfWord(word) === level.id,
     ).length;
@@ -389,7 +389,7 @@ export function listLexEntries(
 /**
  * 计划级别 → 分级词表档位。
  * 旧档位（basic/core/advanced）只有三档、精讲词 107 个，一天就要 60 个词，很快就「没词可出」；
- * 这里改成按 1600 词表的 L1–L5 连续取，供需才撑得住每日词量。
+ * 这里改成按 分级词表的 L1–L5 连续取，供需才撑得住每日词量。
  */
 const LEVEL_GRADES: Record<string, ToeflGrade[]> = {
   hs: ['L1'],
@@ -438,7 +438,7 @@ function gradedToEntry(word: import('./toeflGraded').GradedWord): LexEntry {
 }
 
 /**
- * 英语取词：从 1600 词分级表里按档位轮转取未被学过的词。
+ * 英语取词：从分级词表里按档位轮转取未被学过的词。
  * 只出「有中文释义」的词（还剩 95 个待补，出了也是空卡）；
  * 没有可出的词时宁可少给，也不拿已学过的词假装新词。
  */

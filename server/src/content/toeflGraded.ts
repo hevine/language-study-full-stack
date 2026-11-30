@@ -2,7 +2,8 @@
  * 托福分级词库 · 读取层
  *
  * 数据：同目录 toefl-graded.json，由 `scripts/importToeflGraded.ts` 从教研表格生成。
- * 结构：L1–L5 五档，每档 320 词，编码 EN-V-0001–EN-V-1600 连续。
+ * 结构：L1–L5 五档，教研主表每档 320 词；另有 scripts/toefl-supplement.json 的
+ * 题目考点回补词续号追加（当前 EN-V-1601–EN-V-1603），总 1603 条，编码连续。
  *
  * 这份表只有「词形 / 词性 / 音标 / 主题 / 词形变化 / 近义反义派生 / 频段」，
  * 没有中文释义、记忆法、例句 —— 那三项由精讲词库（toeflLexicon.ts）提供，

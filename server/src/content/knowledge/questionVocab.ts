@@ -20,10 +20,17 @@
  *   · 解析里的 ‘…’ / “…” / 「…」 引号词是人工标注考点，可走 KO_SURFACE_MAP 映射；
  *   · 韩语是黏着语，词尾与助词会改变表面形，不做自动词干猜测，只做显式映射；
  *   · 全文命中最多 3 条，比日语更保守，避免长句中的高频词淹没题型主证据。
+ *
+ * 英语过滤规则：
+ *   · 已有题型 matcher 作主考点，词汇节点只做次要关联；只处理 vocab 分项；
+ *   · 只取题干/解析引号里的考点词（去掉 Markdown 加粗），词库命中才挂；
+ *   · 不做全文扫词：英语解析里顺带出现的 distractor（below / every / predict）
+ *     会被当成关联词，污染题-词检索；宁可留空也不挂噪声。
  */
 import type { Language } from '../../domain/language';
 import { JLPT_WORDS } from '../jlptGraded';
 import { KO_GRADED_WORDS } from '../koGraded';
+import { GRADED_WORDS } from '../toeflGraded';
 
 export interface VocabTag {
   /** 词汇节点编码，形如 ja.vocab.jp-v-n4-0594 / ko.vocab.kr-v-ko3-1178 */
@@ -74,8 +81,25 @@ const KO_SURFACE_MAP: Record<string, string> = {
   '빈 수레가 요란하다': '속담', // 整条俗语按「俗语」节点承接
 };
 
+let enCached: VocabIndex | null = null;
 let jaCached: VocabIndex | null = null;
 let koCached: VocabIndex | null = null;
+
+function enIndex(): VocabIndex {
+  if (enCached) return enCached;
+  const byTerm = new Map<string, string>();
+  const byKana = new Map<string, string>();
+  for (const word of GRADED_WORDS()) {
+    const term = word.term.toLowerCase();
+    // 3 字母以下的词（act / use / air …）在英语长句里几乎必然误命中
+    if (term.length < 4) continue;
+    const code = `en.vocab.${word.code.toLowerCase()}`;
+    if (!byTerm.has(term)) byTerm.set(term, code);
+  }
+  const forms = [...byTerm.keys()].sort((a, b) => b.length - a.length || a.localeCompare(b));
+  enCached = { byTerm, byKana, forms };
+  return enCached;
+}
 
 function jaIndex(): VocabIndex {
   if (jaCached) return jaCached;
@@ -180,6 +204,40 @@ function collect(primary: { code: string; surface: string } | undefined, hits: A
   return tags;
 }
 
+/** 英语题干里的考点词：“…”/‘…’/`…`，去掉 Markdown 加粗 */
+function enQuotedForms(text: string): string[] {
+  const out: string[] = [];
+  const re = /[“"'`]([^”"'`<>]+)[”"'`<>]/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text))) {
+    const form = match[1].replace(/\*+/g, '').trim().toLowerCase();
+    if (/^[a-z][a-z'-]{3,}$/.test(form) && !out.includes(form)) out.push(form);
+  }
+  return out;
+}
+
+function enVocabTags(item: { sectionKey: string; stem: string; explanation: string }): VocabTag[] {
+  // 英语的题型 matcher 已经是主考点；这里只给词汇题补词级关联
+  if (item.sectionKey !== 'vocab') return [];
+  const idx = enIndex();
+  const text = `${item.explanation ?? ''} ${item.stem ?? ''}`;
+  const quoted = enQuotedForms(text);
+  const hits: Array<{ code: string; surface: string }> = [];
+  for (const form of quoted) {
+    const code = idx.byTerm.get(form);
+    if (code && !hits.some((hit) => hit.code === code)) hits.push({ code, surface: form });
+  }
+  let primary: { code: string; surface: string } | undefined;
+  for (const form of quoted) {
+    const code = idx.byTerm.get(form);
+    if (code) {
+      primary = { code, surface: form };
+      break;
+    }
+  }
+  return collect(primary, hits, 1 + MAX_SECONDARY_KO);
+}
+
 function jaVocabTags(item: { sectionKey: string; stem: string; explanation: string }): VocabTag[] {
   const idx = jaIndex();
   const explanation = item.explanation ?? '';
@@ -231,12 +289,13 @@ function koVocabTags(item: { sectionKey: string; stem: string; explanation: stri
 
 /**
  * 给一道题找词汇考点。返回顺序稳定：主考点在前，次要关联在后。
- * 其它语种返回空数组 —— 英语已有手写骨架树和 matcher，不走这条路径。
+ * 英语已有题型 matcher，词汇只做次要关联；其它语种返回空数组。
  */
 export function resolveVocabTags(
   language: string,
   item: { sectionKey: string; stem: string; explanation: string },
 ): VocabTag[] {
+  if (language === 'en') return enVocabTags(item);
   if (language === 'ja') return jaVocabTags(item);
   if (language === 'ko') return koVocabTags(item);
   return [];

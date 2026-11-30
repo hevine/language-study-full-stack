@@ -1,0 +1,35 @@
+[
+  {
+    "code": "EN-V-1601",
+    "term": "rudimentary",
+    "pos": "adj.",
+    "ipa": "/ˌruːdɪˈmentri/",
+    "theme": "社会",
+    "forms": "—",
+    "relations": "近 basic, elementary；派 rudiment n.",
+    "band": "低频",
+    "level": "L4"
+  },
+  {
+    "code": "EN-V-1602",
+    "term": "ubiquitous",
+    "pos": "adj.",
+    "ipa": "/juːˈbɪkwɪtəs/",
+    "theme": "科技",
+    "forms": "—",
+    "relations": "近 common, widespread；派 ubiquity n.",
+    "band": "中频",
+    "level": "L4"
+  },
+  {
+    "code": "EN-V-1603",
+    "term": "precipitate",
+    "pos": "v.",
+    "ipa": "/prɪˈsɪpɪteɪt/",
+    "theme": "气候",
+    "forms": "precipitates, precipitated, precipitating",
+    "relations": "近 trigger, cause；派 precipitation n., precipitous adj.",
+    "band": "低频",
+    "level": "L5"
+  }
+]
