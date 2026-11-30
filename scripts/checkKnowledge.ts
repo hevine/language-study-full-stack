@@ -47,15 +47,19 @@ const {
   backfillExamAttempts,
   getKnowledgeOverview,
   recordExamAttempt,
+  resolvePointCode,
   upsertKnowledgeTree,
 } = await import('../server/src/repositories/knowledge');
 const { runAsUser } = await import('../server/src/auth/requestScope');
 const { ensureKnowledgeBase } = await import('../server/src/services/knowledgeSeed');
 const { EN_TREE } = await import('../server/src/content/knowledge/en');
+const { KO_TREE } = await import('../server/src/content/knowledge/ko');
+const { KO_POOL } = await import('../server/src/data/exams/ko');
 const { treeFor } = await import('../server/src/content/knowledge');
 const { grammarLibrary, similarGrammarPairs } = await import('../server/src/content/grammar');
 const { vocabKnowledge } = await import('../server/src/content/knowledge/vocab');
 const { JLPT_WORDS } = await import('../server/src/content/jlptGraded');
+const { KO_GRADED_WORDS } = await import('../server/src/content/koGraded');
 const { getGrammarLibrary, grammarLevelsForPlan } = await import('../server/src/repositories/grammar');
 const { grammarPatternsFor } = await import('../server/src/services/grammarBook');
 const { CATALOG } = await import('../server/src/catalog');
@@ -375,6 +379,77 @@ try {
     });
   }
 
+  // ---- 2d-ko. 韩语词汇图谱：TOPIK 词库 → 图谱节点 → 主题/同汉字词根关系边 ----
+  {
+    const words = KO_GRADED_WORDS();
+    const derived = vocabKnowledge('ko')!;
+    const vocabNodes = derived.nodes.filter((node) => node.kind === 'vocab');
+    const topicNodes = derived.nodes.filter((node) => node.kind === 'topic');
+    assert.equal(words.length, 7826, 'TOPIK 分级词库应为 7826 条');
+    assert.equal(vocabNodes.length, words.length, '韩语词汇节点数与词库条数不一致');
+    assert.equal(topicNodes.length, 16, '韩语主题中枢应为 16 个');
+    assert.ok(
+      vocabNodes.every(
+        (node) =>
+          node.parent === 'ko.vocab' &&
+          node.sectionKey === 'vocab' &&
+          node.examId === 'topik' &&
+          ['ko1', 'ko2', 'ko3', 'ko4', 'ko5', 'ko6'].includes(node.levelBand ?? ''),
+      ),
+      '韩语词汇节点应挂在词汇技能下，带 topik 考试与 ko1–ko6 级别',
+    );
+
+    const sample = words.filter((_, i) => i % 1000 === 0).slice(0, 10);
+    for (const word of sample) {
+      const row = db
+        .prepare('SELECT name, name_local, level_band, meta_json FROM knowledge_points WHERE id = ?')
+        .get(`ko.vocab.${word.code.toLowerCase()}`) as
+        | { name: string; name_local: string; level_band: string; meta_json: string }
+        | undefined;
+      assert.ok(row, `韩语词汇节点未落库：${word.code}`);
+      assert.equal(row.name, word.term, `${word.code} 词形不一致`);
+      assert.equal(row.name_local, word.roman, `${word.code} 罗马字不一致`);
+      assert.equal(row.level_band, word.level, `${word.code} 级别不一致`);
+      const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+      assert.equal(meta.cn, word.cn, `${word.code} 释义不一致`);
+      assert.equal(meta.hanja, word.hanja, `${word.code} 汉字不一致`);
+      assert.equal(meta.example, word.example, `${word.code} 例句不一致`);
+    }
+
+    const nodeCount = count(
+      `SELECT COUNT(*) AS n FROM knowledge_points WHERE language='ko' AND kind='vocab'`,
+    );
+    assert.equal(nodeCount, words.length, '库里韩语词汇节点数不对');
+    const related = count(
+      `SELECT COUNT(*) AS n FROM kp_edges e JOIN knowledge_points p ON p.id=e.from_id
+       WHERE p.language='ko' AND p.kind='vocab' AND e.type='related'`,
+    );
+    const similar = count(
+      `SELECT COUNT(*) AS n FROM kp_edges e JOIN knowledge_points p ON p.id=e.from_id
+       WHERE p.language='ko' AND p.kind='vocab' AND e.type='similar'`,
+    );
+    const oneWay = count(
+      `SELECT COUNT(*) AS n FROM kp_edges e JOIN knowledge_points p ON p.id=e.from_id
+       WHERE p.language='ko' AND p.kind='vocab' AND e.type='similar'
+         AND NOT EXISTS (SELECT 1 FROM kp_edges r WHERE r.from_id=e.to_id AND r.to_id=e.from_id AND r.type='similar')`,
+    );
+    assert.equal(related, words.length, '每个韩语词汇节点应有一条指向主题的 related 边');
+    assert.ok(similar > 0, '同汉字词根关系边未落库');
+    assert.equal(oneWay, 0, '韩语词汇近义边没有成对展开');
+    for (const code of ['KR-V-KO1-0001', 'KR-V-KO6-1980']) {
+      assert.ok(
+        db.prepare('SELECT 1 FROM knowledge_points WHERE id = ?').get(`ko.vocab.${code.toLowerCase()}`),
+        `词汇节点未落库：${code}`,
+      );
+    }
+    ok('韩语词汇图谱：7826 词节点 + 主题/同汉字词根关系边完整', {
+      词汇节点: nodeCount,
+      主题节点: topicNodes.length,
+      related边: related,
+      similar边: similar,
+    });
+  }
+
   // ---- 2e. 日语题目按词形挂接词汇节点：诊断链路的作答证据来源 ----
   {
     const jaPool = db
@@ -420,22 +495,125 @@ try {
       '次要关联权重应为 0.4，不能冒充主考点',
     );
 
-    // 抽检：解析标注「計算」的题必须挂到该词节点
-    const example = db
-      .prepare(
-        `SELECT COUNT(*) AS n
-           FROM questions q JOIN question_knowledge qk ON qk.question_id = q.id
-          WHERE q.language = 'ja' AND q.stem LIKE '%計算%'
-            AND qk.knowledge_point_id = 'ja.vocab.jp-v-n4-0594'`,
-      )
-      .get() as { n: number };
-    assert.ok(example.n > 0, '解析标注的考点词未挂到对应词汇节点');
+    // 抽检：解析标注「計算」的题必须挂到该词节点。
+    // 这道题只存在于历史导入数据里，空库模式（内置题池）没有，故只在 --from-real 下断言。
+    if (fromReal) {
+      const example = db
+        .prepare(
+          `SELECT COUNT(*) AS n
+             FROM questions q JOIN question_knowledge qk ON qk.question_id = q.id
+            WHERE q.language = 'ja' AND q.stem LIKE '%計算%'
+              AND qk.knowledge_point_id = 'ja.vocab.jp-v-n4-0594'`,
+        )
+        .get() as { n: number };
+      assert.ok(example.n > 0, '解析标注的考点词未挂到对应词汇节点');
+    }
 
     ok('日语题按词形挂接词汇节点：解析考点作主证据，全文词只作次要关联', {
       题数: jaPool.questions,
       已挂接: jaPool.tagged,
       关联数: links.length,
       主考点: primaries.length,
+    });
+  }
+
+  // ---- 2f. 韩语题型骨架：TOPIK II 卷面分项 → 题型主考点，词汇节点做次要关联 ----
+  const KO_FULL = treeFor('ko')!;
+  {
+    const typeCodes = new Set(
+      KO_TREE.nodes.filter((node) => node.kind === 'question_type').map((node) => node.code),
+    );
+    assert.equal(KO_TREE.nodes.length, 17, '韩语骨架应为 1 考试 + 5 技能 + 11 题型');
+    assert.equal(typeCodes.size, 11, '韩语题型节点数不对');
+    assert.equal(KO_TREE.matchers.length, 11, '每个韩语题型都应有一条卷面匹配规则');
+    const skeleton = count(
+      "SELECT COUNT(*) AS n FROM knowledge_points WHERE language = 'ko' AND kind IN ('exam','skill','question_type')",
+    );
+    assert.equal(skeleton, KO_TREE.nodes.length, '韩语骨架节点没有完整落库');
+    assert.equal(count("SELECT COUNT(*) AS n FROM knowledge_points WHERE language='ko'"), KO_FULL.nodes.length);
+
+    // 每个内置韩语题都能靠「分项 + 大题名（+ 题干）」对到一个题型节点
+    const asMatcher = (item: { section?: string; label?: string; stem: string }) => ({
+      sectionKey: item.section ?? '',
+      label: item.label ?? '',
+      stem: item.stem,
+    });
+    const seeded = [
+      ...KO_POOL.listening,
+      ...KO_POOL.vocab,
+      ...KO_POOL.grammar,
+      ...KO_POOL.reading.flatMap((passage) =>
+        passage.items.map((item) => ({ ...item, section: 'reading' })),
+      ),
+      ...KO_POOL.writing,
+    ];
+    assert.equal(seeded.length, 22, '韩语内置题数发生变化，需复核题型匹配规则');
+    for (const item of seeded) {
+      const code = resolvePointCode('ko', asMatcher(item));
+      assert.ok(code, `韩语题未匹配到题型：${item.label ?? ''} / ${item.stem.slice(0, 20)}`);
+      assert.ok(typeCodes.has(code), `匹配到未声明的题型节点：${code}`);
+    }
+    // 写作同属一个大题名，靠题干区分论述文与说明文
+    assert.equal(
+      resolvePointCode('ko', asMatcher(KO_POOL.writing[0])),
+      'ko.writing.opinion',
+      '立场论述题应匹配到论述文节点',
+    );
+    assert.equal(
+      resolvePointCode('ko', asMatcher(KO_POOL.writing[2])),
+      'ko.writing.explanation',
+      '资料说明题应匹配到说明文节点',
+    );
+
+    const koPool = db
+      .prepare(
+        `SELECT COUNT(*) AS questions,
+                SUM(CASE WHEN EXISTS (SELECT 1 FROM question_knowledge qk WHERE qk.question_id = q.id)
+                         THEN 1 ELSE 0 END) AS tagged
+           FROM questions q WHERE q.language = 'ko' AND q.status = 'active'`,
+      )
+      .get() as { questions: number; tagged: number };
+    assert.ok(koPool.questions > 0, '韩语题池为空');
+    assert.equal(koPool.tagged, koPool.questions, '还有韩语题没挂上知识点');
+
+    // 主考点一律来自题型 matcher，词汇节点只做次要关联
+    const primaryTypes = count(
+      `SELECT COUNT(DISTINCT q.id) AS n
+         FROM questions q JOIN question_knowledge qk ON qk.question_id = q.id
+         JOIN knowledge_points kp ON kp.id = qk.knowledge_point_id
+        WHERE q.language='ko' AND q.status='active' AND qk.source='seed'
+          AND qk.is_primary=1 AND kp.kind='question_type'`,
+    );
+    assert.equal(primaryTypes, koPool.questions, '每道韩语题应恰有一个题型主考点');
+    const primaryVocab = count(
+      `SELECT COUNT(*) AS n
+         FROM questions q JOIN question_knowledge qk ON qk.question_id = q.id
+         JOIN knowledge_points kp ON kp.id = qk.knowledge_point_id
+        WHERE q.language='ko' AND qk.source='seed' AND qk.is_primary=1 AND kp.kind='vocab'`,
+    );
+    assert.equal(primaryVocab, 0, '韩语词汇节点不能越过题型成为主考点');
+
+    // 抽检显式映射：解析标注的「꿋꿋이」「빈약해서」经 KO_SURFACE_MAP 挂到词库词
+    for (const [fragment, code] of [
+      ['꿋꿋이', 'ko.vocab.kr-v-ko3-0419'],
+      ['빈약해서', 'ko.vocab.kr-v-ko2-0259'],
+      ['못마땅', 'ko.vocab.kr-v-ko3-0934'],
+    ] as const) {
+      const hit = db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM questions q
+             JOIN question_knowledge qk ON qk.question_id = q.id
+            WHERE q.language='ko' AND q.explanation LIKE ? AND qk.knowledge_point_id = ?`,
+        )
+        .get(`%${fragment}%`, code) as { n: number };
+      assert.ok(hit.n > 0, `韩语解析标注词 ${fragment} 未挂到 ${code}`);
+    }
+    ok('韩语题型骨架：22 题全挂题型主考点，词汇按解析标注做次要关联', {
+      骨架节点: skeleton,
+      完整节点: KO_FULL.nodes.length,
+      题数: koPool.questions,
+      已挂接: koPool.tagged,
+      题型主考点: primaryTypes,
     });
   }
 
@@ -620,6 +798,16 @@ try {
   for (const node of body.nodes as Array<{ kind: string }>) kinds[node.kind] = (kinds[node.kind] ?? 0) + 1;
   assert.equal(kinds.grammar, 200, '知识图谱接口应包含 200 个英语语法点');
   assert.equal(kinds.error_rule, 40, '知识图谱接口应包含 40 条英语错因规则');
+  const koRes = await fetch(`${base}/knowledge/ko`);
+  assert.equal(koRes.status, 200, `GET /knowledge/ko 返回 ${koRes.status}`);
+  const koBody = (await koRes.json()) as {
+    language: string;
+    nodes: unknown[];
+    stats: { questions: number; taggedQuestions: number };
+  };
+  assert.equal(koBody.language, 'ko');
+  assert.equal(koBody.nodes.length, KO_FULL.nodes.length, '韩语接口节点数应等于完整知识树');
+  assert.equal(koBody.stats.taggedQuestions, koBody.stats.questions, '韩语接口应报告题池 100% 已挂接');
   ok('GET /api/knowledge/:language 可用，非法语种返回 400', {
     节点: body.nodes.length,
     按类型: kinds,

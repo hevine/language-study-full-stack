@@ -11,6 +11,7 @@ import {
   pickKoWords,
   type KoLevel,
 } from './koLexicon';
+import { KO_GRADED_SOURCE, listKoGradedWords } from './koGraded';
 import {
   hash,
   LEXICON_SOURCE,
@@ -67,7 +68,7 @@ export interface LexLevelMeta {
 export const LEX_SOURCE: Record<LexLanguage, string> = {
   en: `${LEXICON_SOURCE}；已并入${GRADED_SOURCE()}，分级词中文释义/记忆法/例句为原创撰写`,
   ja: `${JLPT_SOURCE()}；另并入 N3/N2/N1 原创精讲词`,
-  ko: '按 TOPIK 官方级别范围与主题分类整理（1–6 级），释义、记忆法、例句为原创撰写',
+  ko: `${KO_GRADED_SOURCE()}；既有精讲与分级词释义、记忆法、例句为原创撰写`,
 };
 
 /**
@@ -137,13 +138,18 @@ export function lexLevels(language: LexLanguage): LexLevelMeta[] {
     }));
   }
   if (language === 'ko') {
-    return KO_LEVEL_ORDER.map((level: KoLevel) => ({
-      id: level,
-      name: KO_LEVEL_META[level].name,
-      short: KO_LEVEL_META[level].short,
-      description: KO_LEVEL_META[level].description,
-      total: KO_WORDS.filter((word) => word.level === level).length,
-    }));
+    const koTerms = new Set(KO_WORDS.map((word) => word.term));
+    return KO_LEVEL_ORDER.map((level: KoLevel) => {
+      const base = KO_WORDS.filter((word) => word.level === level).length;
+      const extra = listKoGradedWords({ level }).filter((word) => !koTerms.has(word.term)).length;
+      return {
+        id: level,
+        name: KO_LEVEL_META[level].name,
+        short: KO_LEVEL_META[level].short,
+        description: KO_LEVEL_META[level].description,
+        total: base + extra,
+      };
+    });
   }
   const index = gradedIndex();
   const gradedWords = GRADED_WORDS();
@@ -255,15 +261,21 @@ export function listLexEntries(
     return entries;
   }
   if (language === 'ko') {
-    return KO_WORDS.filter((word) => (level ? word.level === level : true))
-      .filter((word) =>
-        keyword
-          ? [word.term, word.roman, word.cn, word.theme].some((field) =>
-              field.toLowerCase().includes(keyword),
-            )
-          : true,
-      )
-      .map((word) => ({
+    const entries: LexEntry[] = [];
+    const seen = new Set<string>();
+    // 第一层：既有精讲（字段完整），优先展示
+    for (const word of KO_WORDS) {
+      if (level && word.level !== level) continue;
+      if (
+        keyword &&
+        ![word.term, word.roman, word.cn, word.theme].some((field) =>
+          field.toLowerCase().includes(keyword),
+        )
+      ) {
+        continue;
+      }
+      seen.add(word.term);
+      entries.push({
         term: word.term,
         reading: word.roman,
         pos: word.pos,
@@ -274,7 +286,40 @@ export function listLexEntries(
         syn: [],
         theme: word.theme,
         level: word.level,
-      }));
+      });
+    }
+    // 第二层：分级词表全量。带例句的精讲词补全字段；仅核心字段者 example 为空。
+    for (const word of listKoGradedWords({ level })) {
+      if (seen.has(word.term)) continue;
+      if (
+        keyword &&
+        ![word.term, word.roman, word.cn, word.theme, word.hanja].some((field) =>
+          field.toLowerCase().includes(keyword),
+        )
+      ) {
+        continue;
+      }
+      seen.add(word.term);
+      const relation = `词源：${word.origin}${word.hanja ? ` · ${word.hanja}` : ''}${
+        word.honorific ? `；敬语 ${word.honorific}` : ''
+      }`;
+      entries.push({
+        term: word.term,
+        reading: word.roman,
+        pos: word.pos,
+        cn: word.cn,
+        mnemonic: word.mnemonic,
+        example: word.example,
+        exampleCn: word.exampleCn,
+        syn: [],
+        theme: word.theme,
+        level: word.level,
+        code: word.code,
+        band: word.freq,
+        relations: relation,
+      });
+    }
+    return entries;
   }
 
   const grade = normalizeEnLevel(level);

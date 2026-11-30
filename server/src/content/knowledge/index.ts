@@ -2,22 +2,24 @@ import type { Language } from '../../domain/language';
 import { grammarKnowledge, grammarLibrary, GRAMMAR_LANGUAGES } from '../grammar';
 import { vocabKnowledge } from './vocab';
 import { EN_TREE } from './en';
+import { KO_TREE } from './ko';
 import type { KnowledgeTree, KnowledgeNodeDef, KnowledgeEdgeDef } from './types';
 
 /**
  * 内置知识树登记处。
  *
  * 一棵语种知识树 = 手写的骨架（考试 / 技能 / 题型 / 匹配规则，content/knowledge/<code>.ts）
- *                + 内置语法库派生的节点与边（语法点、错因规则，content/grammar/<code>.json）。
- * 两部分在启动期合成一次再落库；节点编码重复时以手写骨架为准。
+ *                + 内置语法库派生的节点与边（语法点、错因规则，content/grammar/<code>.json）
+ *                + 内置词库派生的节点与边（vocab 节点、主题与近义关系，content/knowledge/vocab.ts）。
+ * 三部分在启动期合成一次再落库；节点编码重复时以手写骨架为准。
  *
  * 加一个语种的骨架 = 加一个 content/knowledge/<code>.ts + 在下面登记一行。
- * 只有语法库、没有骨架的语种（如现在的日语 / 韩语）也有一棵树：只有语法相关的节点，
- * 题目照常进题池，但对不上任何知识点（计入 untagged），不报错。
- * 这是刻意的 —— 「有题没知识点」比「启动失败」好，缺口能从统计里看到。
+ * 英语与韩语已有手写骨架（题型与匹配规则）；日语暂时只有语法与词汇派生节点，
+ * 题目靠 questionVocab.ts 按词形挂接，不因缺骨架而启动失败。
  */
 const BASE_TREES: Partial<Record<Language, KnowledgeTree>> = {
   en: EN_TREE,
+  ko: KO_TREE,
 };
 
 function compose(language: Language): KnowledgeTree | null {

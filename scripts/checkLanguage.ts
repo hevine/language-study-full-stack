@@ -189,6 +189,24 @@ for (const language of Object.keys(CATALOG) as Lang[]) {
   );
 }
 
+// 6) 韩语分级词库自检（ko-graded.json：级别条数、编码唯一、枚举齐全；结构合法性在模块加载时已校验）
+{
+  const { KO_GRADED_LEVELS, KO_GRADED_WORDS } = await import('../server/src/content/koGraded');
+  const levels = KO_GRADED_LEVELS();
+  const words = KO_GRADED_WORDS();
+  for (const lv of levels) {
+    const n = words.filter((w) => w.level === lv.id).length;
+    check(`ko-graded ${lv.id} 条数=${n}`, n === lv.count && n > 0, `标注 ${lv.count}，实际 ${n}`);
+  }
+  check('ko-graded 编码唯一', new Set(words.map((w) => w.code)).size === words.length, '存在重复编码');
+  check('ko-graded 词形唯一', new Set(words.map((w) => w.term)).size === words.length, '存在重复词形');
+  check(
+    'ko-graded 主题/词源/频段/罗马字齐全',
+    words.every((w) => w.theme && w.origin && w.freq && /^[a-z ]+$/.test(w.roman)),
+    '存在缺失或罗马字非法',
+  );
+}
+
 fs.rmSync(tmpDir, { recursive: true, force: true });
 
 console.log('');

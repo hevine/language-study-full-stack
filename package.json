@@ -20,6 +20,7 @@
     "admin:passwd": "tsx scripts/adminPasswd.ts",
     "check:auth": "tsx scripts/checkAuth.ts",
     "check:lang": "tsx scripts/checkLanguage.ts",
+    "check:ko-graded": "tsx scripts/checkKoGraded.ts",
     "check:day": "tsx scripts/checkDayGeneration.ts",
     "check:knowledge": "tsx scripts/checkKnowledge.ts",
     "check:enhanced": "tsx scripts/checkToeflEnhanced.ts",
