@@ -118,6 +118,27 @@ export interface LevelScalePort {
   toCommonScore(band: string): number;
 }
 
+/**
+ * 改写类场景（句子升格 / 敬语改写）的语言侧说明书。
+ *
+ * 为什么放在 Port 而不是写在工具里：**判据是语言决定的**。
+ * 日语看「常体 / 敬体」与「尊 / 谦」两个方向，韩语看「-시-」与终结语尾，
+ * 英语只有一条「正式度 + 精确度」的轴 —— 三种判据不可互换。
+ * 写在工具里就得 `if (lang === 'xx')`；放在这里，工具只问「这门语言怎么判」。
+ *
+ * 注意 `rewrite` 是**能力声明**：写了哪一类，这门语言就能跑那类场景；
+ * 没写（如英语的 keigo）就是不支持，工具会直接报错而不是拿别的语言的判据硬跑。
+ */
+export interface RewriteGuidance {
+  label: string;
+  /** 进 system prompt 的任务描述 */
+  goal: string;
+  /** 判定顺序与禁止项，进 system prompt */
+  rules: string;
+  /** 采纳时写到哪儿，给前端的预览文案 */
+  writeSummary: string;
+}
+
 /** 一门语言的全部能力，由 registry 按 code 装配 */
 export interface LanguagePorts {
   tokenizer: TokenizerPort;
@@ -125,6 +146,8 @@ export interface LanguagePorts {
   taxonomy: ErrorTaxonomyPort;
   phonology: PhonologyPort;
   level: LevelScalePort;
+  /** 改写类场景的判据；缺省 = 这门语言不做改写场景 */
+  rewrite?: Partial<Record<'upgrade' | 'keigo', RewriteGuidance>>;
 }
 
 // ---------------------------------------------------------------------------

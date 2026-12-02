@@ -12,13 +12,13 @@
 ### 0.1 项目位置与 Node 版本
 
 ```
-/Users/zhua/WorkBuddy/2026-11-04-12-41-53/waiyu-baodian
+/Users/zhua/workSpace/projects/waiyu-baodian
 ```
 
 当前 PATH 默认 `node` 是 v22，而 `better-sqlite3` 按 Node 24 编译，**必须**：
 
 ```bash
-cd /Users/zhua/WorkBuddy/2026-11-04-12-41-53/waiyu-baodian
+cd /Users/zhua/workSpace/projects/waiyu-baodian
 PATH=/usr/local/bin:$PATH npm run dev
 ```
 
@@ -236,7 +236,7 @@ takeaway    本题考点 / 做题技巧（一句可记忆的话）
 node_modules/@waiyubaodian/hevc-player -> ../../../../2026-11-20-22-40-00/hevc-player-sdk
 ```
 
-SDK 自身（`/Users/zhua/WorkBuddy/2026-11-20-22-40-00/hevc-player-sdk`）：
+SDK 自身（`/Users/zhua/workSpace/projects/hevc-player-sdk`）：
 
 - `package.json` 有 `main / module / types / exports` 四件套，`./react` 子路径导出 React 封装
 - `peerDependencies: react >=17`，不自带 React

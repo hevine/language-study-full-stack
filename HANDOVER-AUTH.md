@@ -24,7 +24,7 @@
 ### 1.1 命令与端口
 
 ```bash
-cd /Users/zhua/WorkBuddy/2026-11-04-12-41-53/waiyu-baodian
+cd /Users/zhua/workSpace/projects/waiyu-baodian
 npm install            # 依赖里有两个 file: 本地 SDK，见 package.json
 npm run dev            # 后端 4399，前端 5199；vite 代理 /api → 4399
 # 或生产：npm run build && npm start   → 只开 4399，静态页同端口

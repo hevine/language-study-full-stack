@@ -21,7 +21,11 @@ export type AgentSceneCategory =
   | 'speaking'
   | 'exam'
   | 'translation'
-  | 'peripheral';
+  | 'peripheral'
+  /** 句子升格：把「对但平」的句子换到更高语域，不打分 */
+  | 'upgrade'
+  /** 敬语改写：按「谁做这个动作」判尊敬語 / 謙譲語 */
+  | 'honorific';
 
 export type AgentArtifactType =
   | 'annotated-diff'

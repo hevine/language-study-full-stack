@@ -39,6 +39,7 @@ import type {
   AgentRunSummary,
   AgentScenesResponse,
   AgentScene,
+  AgentSceneCategory,
   AgentVerifyReport,
   TranscriptSource,
 } from '../agentTypes';
@@ -47,29 +48,43 @@ import type { LoopToday } from '../loopTypes';
 
 const INPUT_PLACEHOLDER: Record<string, string> = {
   writing: '把你的作文贴进来。有题目的话一起贴上，评分会按题目要求来。',
+  upgrade: '贴一句「语法没错但读着平」的句子。它会给出更得体的一版，并说清换了什么、为什么。',
+  honorific: '贴一句要发给上司、客户或教授的话。它会按「谁做这个动作」改敬语，并标出适合的场合。',
   sentence: '贴一句你读不懂的句子，或者想写得更地道的那句。',
   reading: '从下面选一篇今天的文章，也可以写一句想让它重点讲的地方。',
   speaking: '录一段、导一个录音笔文件，或者直接把想练的稿子贴进来 —— 评流利度、语法、连贯与用词。',
   default: '说说你现在卡在哪。越具体越好：是看不懂、写不出，还是记不住。',
 };
 
-/** 首页的三个入口：对应三条最高频的「我卡住了」，点一下就把场景与输入框准备好 */
-const QUICK_START: Array<{ scene: string; title: string; desc: string; output: string }> = [
+/**
+ * 首页的快捷卡：按类目给候选，**运行时按当前语种取前三个能跑的**。
+ *
+ * 原来是写死三张（作文批改 / 长难句 / 阅读讲解），结果日语用户看到的是一张灰掉的「作文批改」——
+ * JLPT 不考写作。快捷卡的意义是「点一下就能开始」，灰卡不算入口，所以改成按语种挑。
+ */
+const QUICK_CANDIDATES: Array<{ category: AgentSceneCategory; desc: string; output: string }> = [
   {
-    scene: 'writing-exam',
-    title: '作文批改',
+    category: 'writing',
     desc: '贴一篇作文，按你考的科目与目标分逐条改',
     output: '逐条 diff · 改前 / 改后 / 错因 / 规则',
   },
   {
-    scene: 'sentence-parse',
-    title: '长难句拆解',
+    category: 'upgrade',
+    desc: '把「对但平」的句子推到更得体的语域',
+    output: '逐处 diff · 改了哪、为什么',
+  },
+  {
+    category: 'honorific',
+    desc: '按「谁做这个动作」判尊敬語与謙譲語',
+    output: '逐处 diff · 敬语类型与场合',
+  },
+  {
+    category: 'sentence',
     desc: '读不懂的那一句，拆主干、划从句、回译比对',
     output: '成分树 · 主干与修饰分层',
   },
   {
-    scene: 'reading-explain',
-    title: '阅读讲解',
+    category: 'reading',
     desc: '让它讲今天那篇精读，出一支讲解视频',
     output: '讲解视频 · 异步生成、可看进度',
   },
@@ -226,16 +241,40 @@ export default function AgentStudio() {
     [scenes, sceneId],
   );
 
+  /**
+   * 场景按钮只列「这门语言真的会碰到」的那些：
+   * - 支持 → 显示可点；
+   * - 语言包显式拒绝（如日语写作）→ 显示但灰掉，附理由与替代方案；
+   * - 只是这门语言没做（`supported` 里没写，如英语的升格 / 敬语）→ 不显示。
+   *
+   * 不区分后两者的话，英语用户会看到两个灰掉的「句子升格」「敬语改写」，纯噪音。
+   */
+  const visibleScenes = useMemo(() => {
+    const list = scenes?.scenes ?? [];
+    return list.filter((scene) => support(scene).ok || Boolean(pack?.unsupported[scene.category]));
+  }, [scenes, pack, support]);
+
   /** 场景按钮按「首页最常用」排序，不跟服务端的注册顺序走 */
   const orderedScenes = useMemo(() => {
-    const order = ['writing', 'sentence', 'reading', 'vocab', 'grammar', 'speaking'];
-    const list = scenes?.scenes ?? [];
-    return [...list].sort((a, b) => {
+    const order = ['writing', 'upgrade', 'honorific', 'sentence', 'reading', 'vocab', 'grammar', 'speaking'];
+    return [...visibleScenes].sort((a, b) => {
       const ai = order.indexOf(a.category);
       const bi = order.indexOf(b.category);
       return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
     });
-  }, [scenes]);
+  }, [visibleScenes]);
+
+  /** 快捷卡：候选按类目排优先级，取前三个当前语种能跑的 */
+  const quickStarts = useMemo(
+    () =>
+      QUICK_CANDIDATES.map((item) => {
+        const scene = scenes?.scenes.find((candidate) => candidate.category === item.category && support(candidate).ok) ?? null;
+        return scene ? { ...item, scene } : null;
+      })
+        .filter((item): item is { category: AgentSceneCategory; desc: string; output: string; scene: AgentScene } => Boolean(item))
+        .slice(0, 3),
+    [scenes, support],
+  );
 
   /** run 里存的是 `sentence-parse@0.1.0`，界面要说人话 */
   const sceneTitle = useCallback(
@@ -572,7 +611,7 @@ export default function AgentStudio() {
           </div>
         </div>
         <p className="studio-hero-sub">
-          贴一段作文、一句读不懂的长句，或者让它讲一篇文章。它会拆解、批改、生成 —— 产物由你决定要不要采纳。
+          贴一段文字、一句读不懂的长句，或者让它讲一篇文章。它会拆解、批改、改写 —— 产物由你决定要不要采纳。
         </p>
       </header>
 
@@ -876,23 +915,18 @@ export default function AgentStudio() {
             <span className="hint">点一下就把场景与输入框准备好</span>
           </div>
           <div className="studio-cards">
-            {QUICK_START.map((item) => {
-              const target = scenes?.scenes.find((scene) => scene.id === item.scene);
-              const sup = target ? support(target) : { ok: true, reason: '' };
-              return (
-                <button
-                  key={item.scene}
-                  className="studio-quick"
-                  disabled={!sup.ok}
-                  title={sup.ok ? item.desc : sup.reason}
-                  onClick={() => pickQuick(item.scene)}
-                >
-                  <span className="studio-quick-title">{item.title}</span>
-                  <span className="studio-quick-desc">{sup.ok ? item.desc : sup.reason}</span>
-                  <span className="studio-quick-out">{item.output}</span>
-                </button>
-              );
-            })}
+            {quickStarts.map((item) => (
+              <button
+                key={item.scene.id}
+                className="studio-quick"
+                title={item.desc}
+                onClick={() => pickQuick(item.scene.id)}
+              >
+                <span className="studio-quick-title">{item.scene.title}</span>
+                <span className="studio-quick-desc">{item.desc}</span>
+                <span className="studio-quick-out">{item.output}</span>
+              </button>
+            ))}
           </div>
         </section>
       ) : null}

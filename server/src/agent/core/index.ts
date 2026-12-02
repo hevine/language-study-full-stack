@@ -13,7 +13,7 @@ import type { Bag, HelpLevel, LangCode, RunMode } from '../types';
 import type { ToolContext, ToolRegistry } from '../tools/registry';
 import { runStep } from './executor';
 import { plan } from './planner';
-import { route } from './router';
+import { route, type RouteResult } from './router';
 import { verify } from './verifier';
 
 export interface AgentRequest {
@@ -65,7 +65,43 @@ export async function* runAgent(
   const runId = newRunId();
 
   // ② 路由
-  const routed = route({ query: req.query, text: req.text, scene: req.scene, mode: req.mode }, scenes);
+  const pack = langs.get(req.lang) ?? null;
+
+  /**
+   * 只让「当前语种支持」的场景参与路由竞争。
+   *
+   * 不这么做的话，日语用户说「帮我改这篇作文」会先被路由到写作场景，再收到一句「JLPT 不考写作」——
+   * 这句拒绝本该发生在路由之前：这门语言既然没有这个场景，它就不该占用候选名额，
+   * 让位给真正能做的场景（或者反问一句）。
+   * 显式指定场景时不参与过滤：用户点了哪个就答哪个；做不了就明确说理由，不能悄悄换成别的场景。
+   */
+  const explicit = req.scene ? scenes.find((item) => item.id === req.scene) ?? null : null;
+  const routable = scenes.filter((item) => sceneSupport(pack, item.category).ok);
+  const routed: RouteResult = explicit
+    ? { scene: explicit, confidence: 1, candidates: [], clarify: undefined }
+    : route(
+        { query: req.query, text: req.text, mode: req.mode },
+        routable.length > 0 ? routable : scenes,
+      );
+
+  /**
+   * 「这门语言明确拒绝」的场景（`lang.json` 的 `scenes.unsupported`），在被匹配得比可用候选更好时，
+   * 直接把理由说清楚 —— 日语用户问「帮我改这篇作文」，需要的不是反问，而是
+   * 「JLPT 不考写作，改用句子升格或敬语改写」。
+   *
+   * 只认显式拒绝的那几类，不认「supported 里没写」的：后者只是这门语言暂时没做（如英语的升格），
+   * 拿它去拦用户会被读成「这功能坏了」，交给候选场景或反问更合适。
+   */
+  const refusedCandidates = scenes.filter((item) => Boolean(pack?.unsupported[item.category]));
+  const refused = route({ query: req.query, text: req.text, mode: req.mode }, refusedCandidates);
+  if (refused.scene && (!routed.scene || refused.confidence > routed.confidence)) {
+    const reason = pack?.unsupported[refused.scene.category];
+    if (reason) {
+      yield { type: 'error', message: reason };
+      return;
+    }
+  }
+
   if (!routed.scene) {
     yield { type: 'clarify', message: routed.clarify ?? '能说得具体点吗？', candidates: routed.candidates };
     return;
@@ -73,7 +109,6 @@ export async function* runAgent(
   const scene = routed.scene;
 
   // 语种能力检查：不支持就明确说理由，不硬跑（设计文档 §7.5）
-  const pack = langs.get(req.lang) ?? null;
   const support = sceneSupport(pack, scene.category);
   if (!support.ok) {
     yield { type: 'error', message: support.reason };

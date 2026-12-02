@@ -42,10 +42,30 @@
 ## 4. 场景支持怎么声明
 
 ```json
-"scenes": { "supported": ["vocab","...","peripheral"], "unsupported": { "writing": "JLPT 不考写作。要不要试试「句子升格」？" } }
+"scenes": { "supported": ["vocab","...","peripheral"], "unsupported": { "writing": "JLPT 不考写作，改用「句子升格」或「敬语改写」。" } }
 ```
 不支持 = **一句话 + 出口**，不是「不支持」三个字。
-`scene.json` 的 `lang.exams` 里给空数组 = 明确不派；`["*"]` = 全认。
+
+三处要一起改，缺一处就是空头支票：
+
+1. `scenes/<scene>/scene.json` 的 `lang.exams.<code> = []` —— 不考的场景不参与派单；
+2. `lang/<code>/lang.json` 的 `unsupported` —— 用户主动要时把理由说清；
+3. 同一份 `lang.json` 的 `supported` 加上替代场景 —— 否则话术里的出口路由不到。
+
+注意：**`lang.exams` 是声明不是闸门**，它只经 `/api/agent/scenes` 带给前端；真正拦截靠 `sceneSupport` 读 `lang.json` 的白名单。
+
+### 4.1 顺带：加一个场景**类目**要动 4 处
+
+拒绝之后要拿新场景接住，就得加类目。漏一处是编译过、运行时静默出错：
+
+| 文件 | 改什么 | 漏了会怎样 |
+| --- | --- | --- |
+| `server/src/agent/types.ts` | `SCENE_CATEGORIES` 加一项 | `scene.json` 解析失败，场景被跳过 |
+| `server/src/agent/adapters/tasks.ts` | `CATEGORY_TO_KINDS` 加映射 | 编译不过（Record 缺键）—— 这个反而安全 |
+| `web/src/agentTypes.ts` | `AgentSceneCategory` 加一项 | 前端 `CATEGORY_LABEL` 取值 undefined |
+| `web/src/components/agent/labels.ts` | `CATEGORY_LABEL` + 工具文案 | 界面上显示 `undefined`，工具步骤显示原始 tag |
+
+新场景的类目**不要复用** `writing`：复用会让 `lang.json` 的 `unsupported.writing` 连替代场景一起拦掉 —— 日语这次踩的正是这个坑。
 
 ## 5. 验收（照着敲）
 

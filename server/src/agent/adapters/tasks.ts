@@ -23,6 +23,9 @@ import type { SceneCategory } from '../types';
  */
 const CATEGORY_TO_KINDS: Record<SceneCategory, TaskKind[]> = {
   writing: ['write'],
+  // 升格是表达训练，挂写作任务；敬语更贴语法任务，没有语法任务时退回写作
+  upgrade: ['write', 'grammar'],
+  honorific: ['grammar', 'write'],
   sentence: ['grammar', 'read'],
   grammar: ['grammar', 'write'],
   reading: ['read', 'listen'],

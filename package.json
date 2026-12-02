@@ -4,7 +4,14 @@
   "private": true,
   "type": "module",
   "description": "外语考证宝典 —— 输入当前水平与目标分数，自动生成备考计划与每日背诵/朗读材料",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
+    "guard": "node scripts/nodeGuard.mjs",
+    "predev": "npm run guard",
+    "prestart": "npm run guard",
+    "pretest": "npm run guard",
     "dev": "concurrently -n api,web -c blue,magenta \"npm:dev:api\" \"npm:dev:web\"",
     "dev:api": "tsx watch --exclude \"local-asr/**\" server/src/index.ts",
     "dev:web": "vite",
@@ -39,6 +46,7 @@
     "build:speech": "tsx scripts/buildSpeechBlock.ts",
     "import:grammar": "tsx scripts/importGrammarBook.ts",
     "import:grammar-table": "tsx scripts/importGrammarTable.ts",
+    "normalize:grammar-explanation": "tsx scripts/normalizeGrammarExplanation.ts",
     "import:vocab": "tsx scripts/importVocabBook.ts",
     "sdk:local": "node scripts/switchExplainSdk.mjs local",
     "sdk:npm": "node scripts/switchExplainSdk.mjs npm",
@@ -47,9 +55,9 @@
   },
   "dependencies": {
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
-    "@waiyubaodian/explain-video": "file:../../2026-11-21-11-52-51/explain-video-sdk",
-    "@waiyubaodian/hevc-player": "file:../../2026-11-20-22-40-00/hevc-player-sdk",
-    "@waiyubaodian/ui-kit": "file:../../2026-11-22-14-24-29/ui-kit-sdk",
+    "@waiyubaodian/explain-video": "file:../explain-video-sdk",
+    "@waiyubaodian/hevc-player": "file:../hevc-player-sdk",
+    "@waiyubaodian/ui-kit": "file:../ui-kit-sdk",
     "better-sqlite3": "^11.3.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",

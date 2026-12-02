@@ -11,7 +11,7 @@
 
 ## 0. 开工前置（三条，缺一条会卡住）
 
-1. **项目位置**：`/Users/zhua/WorkBuddy/2026-11-04-12-41-53/waiyu-baodian`
+1. **项目位置**：`/Users/zhua/workSpace/projects/waiyu-baodian`
    （注意：不是当前工作区 `2026-11-21-11-52-51`，那个目录里只有 SDK 和记忆文件）。
 2. **PATH**：`npx tsc` / `npx tsx` 需要 `PATH=/usr/local/bin:$PATH` 前缀，否则找不到 node。
 3. **验证实例**：`PATH=/usr/local/bin:$PATH PORT=4398 npx tsx server/src/index.ts` 后台起，

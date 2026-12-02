@@ -12,10 +12,10 @@
 ### 0.1 项目位置
 
 ```
-/Users/zhua/WorkBuddy/2026-11-04-12-41-53/waiyu-baodian
+/Users/zhua/workSpace/projects/waiyu-baodian
 ```
 
-注意：当前会话工作区 `/Users/zhua/WorkBuddy/2026-11-06-10-54-08` 是空的，不要在那里找源码。
+注意：当前会话工作区 `/Users/zhua/workSpace/projects` 是空的，不要在那里找源码。
 
 ### 0.2 Node 版本坑（最容易踩）
 
@@ -37,7 +37,7 @@ This version of Node.js requires NODE_MODULE_VERSION 127.
 正确启动方式（把 Node 24 放到 PATH 最前）：
 
 ```bash
-cd /Users/zhua/WorkBuddy/2026-11-04-12-41-53/waiyu-baodian
+cd /Users/zhua/workSpace/projects/waiyu-baodian
 PATH=/usr/local/bin:$PATH npm start          # 生产模式，端口 4399
 PATH=/usr/local/bin:$PATH npm run dev        # 开发模式，前端 5199 + 后端 4399
 ```

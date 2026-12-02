@@ -1,7 +1,7 @@
 # 交接文档：外语考证宝典 · 升级自测「删除导入卷」功能
 
 > 写于 2026-11-10。给接手的新任务用：现状、改了什么、怎么验的、哪些坑不能踩、还剩什么没做。
-> 项目根目录：`/Users/zhua/WorkBuddy/2026-11-04-12-41-53/waiyu-baodian`（**不是**当前会话的 workspace 目录，两者不同，别搞混）
+> 项目根目录：`/Users/zhua/workSpace/projects/waiyu-baodian`（**不是**当前会话的 workspace 目录，两者不同，别搞混）
 
 ---
 
@@ -16,7 +16,7 @@
 ## 2. 怎么跑起来
 
 ```bash
-cd /Users/zhua/WorkBuddy/2026-11-04-12-41-53/waiyu-baodian
+cd /Users/zhua/workSpace/projects/waiyu-baodian
 
 npm start                 # 生产模式：tsx 直跑 TS + 托管 dist/web，端口 4399
 npm run dev               # 开发模式：api 4399 + vite 5173
@@ -153,4 +153,4 @@ npm run build:speech -- --paper <id> --file <pdf> --block 4 --answers 1,2,0,1
 1. 补 README 接口表（含 `DELETE /api/exams/:id` 与被删卷的行为说明），顺手把两个删除入口合并到 `/exams/:id`；
 2. 420px 宽度跑一次截图，确认两按钮不挤；
 3. 若要「打不开就删」更顺，可在设置页导入卡的失败结果里直接给「删掉这份」，复用 `api.examDelete`；
-4. 历史会话细节见 `/Users/zhua/WorkBuddy/2026-11-06-10-54-08/.workbuddy/memory/2026-11-09.md`（补抽全过程）与本文件。
+4. 历史会话细节见 `/Users/zhua/workSpace/projects/.workbuddy/memory/2026-11-09.md`（补抽全过程）与本文件。

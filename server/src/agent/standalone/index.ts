@@ -17,9 +17,9 @@ import path from 'node:path';
 import { env } from '../../config/env';
 import { logger } from '../../lib/logger';
 import { setFeedbackHook } from '../../loop/store';
-import { createEnSyntax, enLevel, enPhonology, enTaxonomy, enTokenizer } from '../adapters/en';
-import { createJaSyntax, jaLevel, jaPhonology, jaTaxonomy, jaTokenizer } from '../adapters/ja';
-import { createKoSyntax, koLevel, koPhonology, koTaxonomy, koTokenizer } from '../adapters/ko';
+import { createEnSyntax, enLevel, enPhonology, enRewrite, enTaxonomy, enTokenizer } from '../adapters/en';
+import { createJaSyntax, jaLevel, jaPhonology, jaRewrite, jaTaxonomy, jaTokenizer } from '../adapters/ja';
+import { createKoSyntax, koLevel, koPhonology, koRewrite, koTaxonomy, koTokenizer } from '../adapters/ko';
 import { createLearnerStore, createTraceStore } from '../adapters/storage';
 import { loadLanguagePacks } from '../lang/loader';
 import type { AgentDeps, LanguagePorts } from '../ports';
@@ -89,6 +89,7 @@ export function createStandaloneRuntime(config?: StandaloneConfig): AgentRuntime
     taxonomy: enTaxonomy,
     phonology: enPhonology,
     level: enLevel,
+    rewrite: enRewrite,
   };
 
   // 日语能力：词典与规则集都自包含，不依赖主项目
@@ -98,6 +99,7 @@ export function createStandaloneRuntime(config?: StandaloneConfig): AgentRuntime
     taxonomy: jaTaxonomy,
     phonology: jaPhonology,
     level: jaLevel,
+    rewrite: jaRewrite,
   };
 
   // 韩语能力：纯规则，无词典依赖，standalone 直接可用
@@ -107,6 +109,7 @@ export function createStandaloneRuntime(config?: StandaloneConfig): AgentRuntime
     taxonomy: koTaxonomy,
     phonology: koPhonology,
     level: koLevel,
+    rewrite: koRewrite,
   };
 
   const deps: AgentDeps = {

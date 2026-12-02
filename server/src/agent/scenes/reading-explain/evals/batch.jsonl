@@ -1,0 +1,1 @@
+{"id":"reading-explain-b1","note":"对已生成文章提视频讲解需求，考 craft 路由和已有素材复用","input":{"lang":"en","mode":"craft","query":"把这篇阅读的解题讲解做成视频呗 我通勤路上看","text":"","helpLevel":"L3"},"expect":{"scene":"reading-explain"}}

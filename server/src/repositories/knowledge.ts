@@ -20,6 +20,7 @@ import {
   type KnowledgeTree,
 } from '../content/knowledge';
 import { resolveVocabTags } from '../content/knowledge/questionVocab';
+import { resolveGrammarTags } from '../content/knowledge/questionGrammar';
 
 /** 掌握度置信度的两个门槛：做满几次、做过几道不同的题，才允许下结论 */
 const CONFIDENCE_MIN_ATTEMPTS = 3;
@@ -502,7 +503,7 @@ export function syncExamPoolQuestions(): Record<string, SyncStats> {
       clearSeedLinks.run(id);
       if (code && hasNode.get(code)) linkPoint.run(id, code, 1, 1);
 
-      // 日语没有手写匹配规则（matchers 为空），改为按词形把题目连到 JLPT 词汇节点。
+      // 日语词汇分项没有 matcher，改为按词形把题目连到 JLPT 词汇节点。
       // 解析首引号命中的词当主考点（参与掌握度），其余只是次要关联（不参与掌握度），
       // 这样既打通诊断证据链，又不会因为全文扫词把虚词当成考点。
       const vocabTags = resolveVocabTags(row.language, {
@@ -511,12 +512,26 @@ export function syncExamPoolQuestions(): Record<string, SyncStats> {
         explanation: row.explanation,
       });
       let hasPrimary = Boolean(code && hasNode.get(code));
+      const linkedCodes = new Set<string>(hasPrimary ? [code!] : []);
       for (const tag of vocabTags) {
-        if (!hasNode.get(tag.code)) continue;
-        // 已有语法主考点时，词汇节点一律次要；否则只有解析标注的考点词升为主考点
+        if (!hasNode.get(tag.code) || linkedCodes.has(tag.code)) continue;
+        // 已有题型主考点时，词汇节点一律次要；否则只有解析标注的考点词升为主考点
         const primary = tag.primary && !hasPrimary;
         linkPoint.run(id, tag.code, primary ? 1 : 0.4, primary ? 1 : 0);
+        linkedCodes.add(tag.code);
         if (primary) hasPrimary = true;
+      }
+
+      // 语法点只做次要关联：解析里人工标注的句型命中内置语法库时挂上，
+      // 不抢题型/词汇的主证据；匹配不上的题保持无语法关联。
+      const grammarTags = resolveGrammarTags(row.language, {
+        sectionKey: row.section_key,
+        explanation: row.explanation,
+      });
+      for (const tag of grammarTags) {
+        if (!hasNode.get(tag.code) || linkedCodes.has(tag.code)) continue;
+        linkedCodes.add(tag.code);
+        linkPoint.run(id, tag.code, 0.4, 0);
       }
 
       stats.questions += 1;

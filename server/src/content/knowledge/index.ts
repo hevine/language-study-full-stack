@@ -2,6 +2,7 @@ import type { Language } from '../../domain/language';
 import { grammarKnowledge, grammarLibrary, GRAMMAR_LANGUAGES } from '../grammar';
 import { vocabKnowledge } from './vocab';
 import { EN_TREE } from './en';
+import { JA_TREE } from './ja';
 import { KO_TREE } from './ko';
 import type { KnowledgeTree, KnowledgeNodeDef, KnowledgeEdgeDef } from './types';
 
@@ -14,11 +15,12 @@ import type { KnowledgeTree, KnowledgeNodeDef, KnowledgeEdgeDef } from './types'
  * 三部分在启动期合成一次再落库；节点编码重复时以手写骨架为准。
  *
  * 加一个语种的骨架 = 加一个 content/knowledge/<code>.ts + 在下面登记一行。
- * 英语与韩语已有手写骨架（题型与匹配规则）；日语暂时只有语法与词汇派生节点，
- * 题目靠 questionVocab.ts 按词形挂接，不因缺骨架而启动失败。
+ * 三语都有手写骨架（题型与匹配规则）：日语的 vocab 分项刻意不设 matcher，
+ * 词汇题继续靠 questionVocab.ts 按词形挂接，非词汇题才走题型 matcher。
  */
 const BASE_TREES: Partial<Record<Language, KnowledgeTree>> = {
   en: EN_TREE,
+  ja: JA_TREE,
   ko: KO_TREE,
 };
 

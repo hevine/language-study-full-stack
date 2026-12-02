@@ -12,9 +12,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { enLevel, enPhonology, enTaxonomy, enTokenizer, createEnSyntax } from '../adapters/en';
-import { createJaSyntax, jaLevel, jaPhonology, jaTaxonomy, jaTokenizer } from '../adapters/ja';
-import { createKoSyntax, koLevel, koPhonology, koTaxonomy, koTokenizer } from '../adapters/ko';
+import { createEnSyntax, enLevel, enPhonology, enRewrite, enTaxonomy, enTokenizer } from '../adapters/en';
+import { createJaSyntax, jaLevel, jaPhonology, jaRewrite, jaTaxonomy, jaTokenizer } from '../adapters/ja';
+import { createKoSyntax, koLevel, koPhonology, koRewrite, koTaxonomy, koTokenizer } from '../adapters/ko';
 import { runAgent, type AgentEvent, type AgentRuntime } from '../core';
 import { loadLanguagePacks } from '../lang/loader';
 import type { AgentDeps, LearnerStorePort, LlmPort, TracePort } from '../ports';
@@ -101,11 +101,142 @@ const CANNED_DIFF_KO: AnnotatedDiff = {
  * 用 Partial 而不是 Record：**缺样例时要报错，不能静默退回英文**。
  * 静默退回的后果是「评测通过、G5 通过」——因为英文样例里的 ruleId 恰好也在英文表里，
  * 于是没人发现这门语言的写作链路其实一次都没真跑过。
- * 日语（`ja`）故意留空：JLPT 不考写作，场景层直接拒绝，加了也是死代码。
+ * 日语（`ja`）故意留空：JLPT 不考写作，场景层直接拒绝，加了也是死代码；
+ * 日语的写作替代品是下面两支「升格 / 敬语改写」。
  */
 const CANNED_DIFFS: Partial<Record<LangCode, AnnotatedDiff>> = {
   en: CANNED_DIFF_EN,
   ko: CANNED_DIFF_KO,
+};
+
+/**
+ * 升格样例（日语）。
+ *
+ * 刻意一条 ruleId 都不给：升格不是纠错，是换语域 —— 模型不该为了「有据可依」硬套一个错因规则。
+ * 这就是 G5 里 `if (!item.ruleId) continue` 的意义：没有依据时不编依据，而不是判它不合规。
+ */
+const CANNED_UPGRADE_JA: AnnotatedDiff = {
+  items: [
+    {
+      before: 'この店は安いです。そして、おいしいです。',
+      after: 'この店は安くて、しかもおいしいです。',
+      ruleId: '',
+      reason: '两个「です」并列显得零碎：改成连用中止「安くて」，再用「しかも」递进，书面表达里更紧凑',
+      severity: 'style',
+      accept: null,
+    },
+    {
+      before: 'とてもいいと思います',
+      after: '非常に良いのではないかと思います',
+      ruleId: '',
+      reason: '「とても」偏口语，书面语用「非常に」；「のではないか」把断定改成委婉判断，适合在报告里表达意见',
+      severity: 'style',
+      accept: null,
+    },
+  ],
+  rewrite:
+    'この店は安くて、しかもおいしいです。値段を考えると非常に良いのではないかと思います。',
+};
+
+/**
+ * 敬语样例（日语）。
+ *
+ * 第一条与规则引擎新加的「部長が〜ていただく」规则同源：规则先命中，模型通常也会改这一处，
+ * 合并时按 before 去重 —— 评测要验证的正是「规则与模型不会互相覆盖出两条重复项」。
+ */
+const CANNED_KEIGO_JA: AnnotatedDiff = {
+  items: [
+    {
+      before: '部長が説明していただきました',
+      after: '部長がご説明くださいました',
+      ruleId: 'keigo',
+      reason: '动作是部長做的，要用尊敬语「くださる」；「いただく」是谦让语，只能用于自己这一方做的动作',
+      severity: 'must-fix',
+      accept: null,
+    },
+    {
+      before: '私は明日会社へ行きます',
+      after: '私は明日会社へ伺います',
+      ruleId: 'keigo',
+      reason: '自己的「行く」对上司 / 客户要用谦让语「伺う」；尊敬语「いらっしゃる」是对方的动作，用在自己身上就错了',
+      severity: 'should-fix',
+      accept: null,
+    },
+  ],
+  rewrite: '明日、私が会社へ伺い、部長にご説明いただく予定でございます。',
+};
+
+/**
+ * 升格样例（英语）。
+ *
+ * ruleId 用 `register`（英语错因表里本来就有这一类）：英语的升格判据全是语域与精确度，
+ * 与规则引擎那条 register 扫描同源，所以这里可以给依据 —— 日语那边给空是因为
+ * 「语域两级」在日语错因表里没有对应规则（升格不是纠错）。
+ */
+const CANNED_UPGRADE_EN: AnnotatedDiff = {
+  items: [
+    {
+      before: "I don't think it's a good idea",
+      after: 'I do not think it is a good idea',
+      ruleId: 'register',
+      reason: '缩写形式属于口语；正式写作要展开成完整形式',
+      severity: 'style',
+      accept: null,
+    },
+    {
+      before: 'we need to find out a lot of things',
+      after: 'we need to determine many factors',
+      ruleId: 'register',
+      reason: '短语动词 find out 换成 determine，口语量词 a lot of things 收窄成 many factors',
+      severity: 'style',
+      accept: null,
+    },
+  ],
+  rewrite:
+    'I do not consider this approach advisable: we need to determine several factors before proceeding.',
+};
+
+/**
+ * 敬语样例（韩语）。
+ *
+ * 两条对应规则引擎新加的两类确定性命中（主语尊敬 -시-、谦让 드리다），
+ * 合并时按 before 去重 —— 与日语那条一样，评测要验证的正是「规则与模型不互相覆盖」。
+ */
+const CANNED_KEIGO_KO: AnnotatedDiff = {
+  items: [
+    {
+      before: '부장님이 어제 회의에 참석했습니다',
+      after: '부장님이 어제 회의에 참석하셨습니다',
+      ruleId: 'honorific',
+      reason: '主语是上级（부장님），韩语的主语尊敬必须落在谓语上：참석하다 → 참석하시다',
+      severity: 'must-fix',
+      accept: null,
+    },
+    {
+      before: '제가 사장님께 선물을 주었습니다',
+      after: '제가 사장님께 선물을 드렸습니다',
+      ruleId: 'honorific',
+      reason: '受惠者是长辈，给长辈东西要用谦让动词 드리다，用 주다 是把对方当平辈',
+      severity: 'must-fix',
+      accept: null,
+    },
+  ],
+  rewrite: '부장님이 어제 회의에 참석하셨고, 제가 사장님께 선물을 드렸습니다.',
+};
+
+/**
+ * 语种 → 改写样例。
+ *
+ * 与 CANNED_DIFFS 同一条纪律：**缺样例时报错，不退回别的语言**。
+ * 静默退回会让「评测通过」变成一句空话 —— 那门语言的改写链路其实一次都没真跑过，
+ * 而 ruleId 恰好也在它的白名单里，没人会发现。
+ */
+const CANNED_REWRITES: Record<
+  'write.upgrade' | 'write.keigo',
+  Partial<Record<LangCode, AnnotatedDiff>>
+> = {
+  'write.upgrade': { ja: CANNED_UPGRADE_JA, en: CANNED_UPGRADE_EN },
+  'write.keigo': { ja: CANNED_KEIGO_JA, ko: CANNED_KEIGO_KO },
 };
 
 const CANNED_TREE = {
@@ -147,6 +278,16 @@ function makeFakeLlm(lang: LangCode): LlmPort {
           throw new Error(`eval harness 还没有 ${lang} 的批改样例：补写作用例前先加 CANNED_DIFF_${lang.toUpperCase()}`);
         }
         return { data: canned as never, tokens: 1500 };
+      }
+      if (req.tag === 'write.upgrade' || req.tag === 'write.keigo') {
+        const canned = CANNED_REWRITES[req.tag][lang];
+        if (!canned) {
+          throw new Error(
+            `eval harness 没有 ${lang} 的 ${req.tag} 样例 —— 这门语言不该走到这一步：` +
+              '检查 LanguagePorts.rewrite 有没有声明、工具的 langs 有没有放行',
+          );
+        }
+        return { data: canned as never, tokens: 800 };
       }
       if (req.tag === 'gra.parse') return { data: CANNED_TREE as never, tokens: 400 };
       if (req.tag === 'gra.contrast') {
@@ -252,7 +393,11 @@ const EvalCaseSchema = z.object({
 });
 type EvalCase = z.infer<typeof EvalCaseSchema>;
 
-function buildRuntime(lang: LangCode = 'en'): AgentRuntime {
+/**
+ * 导出是为了让「批量生成金标」的脚本能自校准：新写的用例先在这里跑一遍，
+ * 只有真的能产出 run、且路由到正确场景的才落盘，否则评测会红成一片没人看。
+ */
+export function buildRuntime(lang: LangCode = 'en'): AgentRuntime {
   const fakeLlm = makeFakeLlm(lang);
   const registry = new ToolRegistry();
   for (const tool of BUILTIN_TOOLS) registry.register(tool);
@@ -263,6 +408,7 @@ function buildRuntime(lang: LangCode = 'en'): AgentRuntime {
     taxonomy: enTaxonomy,
     phonology: enPhonology,
     level: enLevel,
+    rewrite: enRewrite,
   };
 
   const jaPorts = {
@@ -271,6 +417,7 @@ function buildRuntime(lang: LangCode = 'en'): AgentRuntime {
     taxonomy: jaTaxonomy,
     phonology: jaPhonology,
     level: jaLevel,
+    rewrite: jaRewrite,
   };
 
   const koPorts = {
@@ -279,6 +426,7 @@ function buildRuntime(lang: LangCode = 'en'): AgentRuntime {
     taxonomy: koTaxonomy,
     phonology: koPhonology,
     level: koLevel,
+    rewrite: koRewrite,
   };
 
   const deps: AgentDeps = {
@@ -435,4 +583,5 @@ async function main(): Promise<void> {
   if (passed !== cases.length) process.exitCode = 1;
 }
 
-void main();
+/** 只有直接运行本文件时才跑全量评测；被脚本 import 时只借用 buildRuntime */
+if (/harness\.(ts|js)$/.test(process.argv[1] ?? '')) void main();

@@ -120,13 +120,13 @@ web/src
 表单、下拉、开关、滑块、播放器与主题换肤已抽成独立包 `@waiyubaodian/ui-kit`，
 本项目与本机其它系统共用同一份源码：
 
-- 源码目录：`/Users/zhua/WorkBuddy/2026-11-22-14-24-29/ui-kit-sdk`
+- 源码目录：`/Users/zhua/workSpace/projects/ui-kit-sdk`
 - 说明文档：SDK 内 `README.md`（用法）· `INTEGRATION.md`（对接文档，含三种接入方式）
 - 本项目依赖：`"@waiyubaodian/ui-kit": "file:../../2026-11-22-14-24-29/ui-kit-sdk"`
 - 引入方式：`main.tsx` 引 `import '@waiyubaodian/ui-kit/styles.css'`；组件从 `@waiyubaodian/ui-kit` 导入，
   主题 API 从 `@waiyubaodian/ui-kit/theme` 导入
 - 独立演示：`cd ui-kit-sdk && npm run dev:demo`（React 演示页）；`open ui-kit-sdk/demo/static-preview.html`（零依赖静态预览）
-- 接入别的系统：`npm i file:/Users/zhua/WorkBuddy/2026-11-22-14-24-29/ui-kit-sdk`，
+- 接入别的系统：`npm i file:/Users/zhua/workSpace/projects/ui-kit-sdk`，
   或 `npm i @waiyubaodian/ui-kit`（已发布），或无 Node 环境时 `node ui-kit-sdk/scripts/copy-into.mjs --target <工程目录>` 直接拷 CSS
 
 ## 分级教材（0 → N2）

@@ -1,10 +1,11 @@
 /**
- * M0 内置工具（7 个）。
+ * 内置工具（12 个）。
  *
  * 取舍说明：
  * - 「词/句」级别的确定性能力全部走 Language Port（gra.parse / gra.contrast / gra.rules），
  *   这样日语接进来时这些工具一行不用改；
- * - 只有「需要判断与行文」的活才直接调 LLM（write.diff_review）；
+ * - 只有「需要判断与行文」的活才直接调 LLM（write.diff_review / write.upgrade / write.keigo）；
+ * - write.upgrade / write.keigo 的判据来自 `LanguagePorts.rewrite`：语言自己声明怎么判，工具只转交；
  * - profile.patch 永远 confirm=false 起步 —— 档案写错会污染后续所有推理。
  */
 import { z } from 'zod';
@@ -19,7 +20,7 @@ import {
 } from '../protocols';
 import { PortNotWiredError } from '../ports';
 import type { HelpLevel, LearnerProfile } from '../types';
-import { artifact, defineTool, type ToolContext } from './registry';
+import { artifact, defineTool, type ToolContext, type ToolOutcome } from './registry';
 
 /** 帮助档位直接改写 system prompt：这是最小帮助原则唯一的执行点 */
 const HELP_HINT: Record<HelpLevel, string> = {
@@ -315,6 +316,205 @@ export const diffReviewTool = defineTool({
 });
 
 // ---------------------------------------------------------------------------
+// write.upgrade / write.keigo —— 句子升格与敬语改写
+//
+// 为什么不是 write.diff_review 加一个 mode 参数：
+// 那支工具的 prompt 是「按评分维度与权重批改一篇作文」，而这里是「把一句话换到另一个语域 / 敬语层级」——
+// 没有 rubric、没有分数、判据完全不同（谁做这个动作，而不是扣几分）。
+// 共用一支工具会让 prompt 变成两个任务的折中，两边都做不好；共用一个实现函数则没有这个问题。
+//
+// 判据放在哪：**语言侧**（`LanguagePorts.rewrite`），不在这支工具里。
+// 升格判「语域」，敬语判「谁做这个动作」，而这两件事的判据每种语言都不一样：
+// 日语是 常体/敬体 + 尊敬語/謙譲語，韩语是 -시- + 드리다/뵙다 三条 높임，
+// 英语没有敬语体系，只有一条正式度轴。
+// 写死在工具里就得 if (lang === 'xx')；放进 Port，工具只问「这门语言怎么判」，
+// 缺判据的语言会在执行期直接报 PortNotWired，而不是拿别国的表硬跑。
+// ---------------------------------------------------------------------------
+type RewriteKind = 'upgrade' | 'keigo';
+
+const REWRITE_TAG: Record<RewriteKind, 'write.upgrade' | 'write.keigo'> = {
+  upgrade: 'write.upgrade',
+  keigo: 'write.keigo',
+};
+
+async function runRewrite(
+  kind: RewriteKind,
+  args: { text: string; maxItems: number },
+  ctx: ToolContext,
+): Promise<ToolOutcome> {
+  /**
+   * 判据从语言能力里取，而不是写在这支工具里。
+   *
+   * 三语的敬语不在同一根轴上：日语是「尊敬語 / 謙譲語」的内外方向，韩语是 -시- 与
+   * 드리다 / 뵙다 三条 높임，英语根本没有敬语，只有正式度。
+   * 写在工具里就得 if (lang === 'xx')；放到 LanguagePorts.rewrite，工具只问「这门语言怎么判」。
+   */
+  const guide = ctx.deps.language(ctx.lang)?.rewrite?.[kind];
+  if (!guide) {
+    throw new PortNotWiredError(
+      `language:${ctx.lang}.rewrite.${kind}`,
+      '这门语言没有这项改写的判据（LanguagePorts.rewrite 里没声明）',
+    );
+  }
+  const tag = REWRITE_TAG[kind];
+  const profile = ctx.bag['profile.read'] as LearnerProfile | undefined;
+  const ruleData = ctx.bag['gra.rules'] as { errors: RuleError[] } | undefined;
+  const ruleErrors = ruleData?.errors ?? [];
+
+  const errorHistory = (profile?.topErrors ?? [])
+    .slice(0, 5)
+    .map((item) => `${item.ruleId}（累计 ${item.count} 次）`)
+    .join('、');
+
+  const levelText = profile ? `${profile.level.scale} ${profile.level.band}` : '';
+
+  const system = systemPrompt(
+    ctx,
+    [
+      `你的任务：${guide.goal}`,
+      ctx.ruleIds.length ? `【ruleId 只能从这里选，不许自造；不是语法错误就留空字符串】${ctx.ruleIds.join(' / ')}` : '',
+      levelText ? `【学生当前水平】${levelText} —— 升格 / 敬语都按「比这个水平高一档」给，别一步跳到用不上的表达。` : '',
+      errorHistory ? `【该学生近期高频错因】${errorHistory} —— 本次若再出现，reason 里点明这是重复错误。` : '',
+      guide.rules,
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+  );
+
+  const ruleHints = ruleErrors
+    .slice(0, 8)
+    .map((item) => `- [${item.ruleId}] ${item.severity}：「${item.quote}」${item.problem}`)
+    .join('\n');
+
+  const outputShape = [
+    '【输出格式：字段名必须与下面完全一致，不要自创同义字段】',
+    '{',
+    '  "items": [',
+    '    { "before": "原文逐字片段", "after": "改后写法", "ruleId": "从白名单里选，没有就写空字符串", "reason": "为什么这么改（落到语法点）", "severity": "must-fix|should-fix|style", "accept": null }',
+    '  ],',
+    '  "rewrite": "整句改写（必填）"',
+    '}',
+    '禁止使用 annotations / issues / feedback / quote / fix / suggestion 这类替代字段名。',
+    '不要输出 score：这个场景不打分。',
+  ].join('\n');
+
+  const user = [
+    `【原文】\n${args.text}`,
+    ruleHints ? `【规则引擎已命中的疑似问题（逐条核对，不要照抄，错的要剔除）】\n${ruleHints}` : '',
+    `要求：最多 ${args.maxItems} 处；按 must-fix → should-fix → style 排序；before 必须是原文逐字片段；rewrite 必须是整段可用的一版。`,
+    outputShape,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  let modelItems: AnnotatedDiff['items'] = [];
+  let rewrite: string | undefined;
+  let tokens = 0;
+  let degraded: string | null = null;
+
+  try {
+    const res = await ctx.deps.llm.json({
+      system,
+      user,
+      schema: AnnotatedDiffSchema,
+      maxTokens: 2000,
+      temperature: 0.4,
+      tag,
+    });
+    modelItems = res.data.items;
+    rewrite = res.data.rewrite;
+    tokens = res.tokens;
+  } catch (err) {
+    degraded = `改写模型这次没跑完（${(err as Error).message}）。下面只列规则引擎确定命中的问题，整句改写暂缺，可以稍后重跑一次。`;
+    ctx.log('改写模型失败，降级为规则通道', { tag, err: (err as Error).message });
+  }
+
+  // 规则引擎命中但模型漏掉的补回来 —— 规则是确定性的，不该被模型覆盖。
+  // 敬语场景尤其吃这一层：「二重敬语」「谦让语方向反了」这两类是能够判定死的。
+  const items = [...modelItems];
+  const seen = new Set(items.map((item) => item.before.trim()));
+  for (const rule of ruleErrors) {
+    if (items.length >= args.maxItems) break;
+    if (seen.has(rule.quote.trim())) continue;
+    items.push({
+      before: rule.quote,
+      after: rule.suggestion,
+      ruleId: rule.ruleId,
+      reason: rule.problem,
+      severity: rule.severity,
+      accept: null,
+    });
+  }
+
+  const rank = { 'must-fix': 0, 'should-fix': 1, style: 2 } as const;
+  const sorted = items.sort((a, b) => rank[a.severity] - rank[b.severity]).slice(0, args.maxItems);
+
+  /**
+   * 一条都没有时不能当成功：模型输出被截断、或者直接回了空对象，
+   * 界面上会显示「0 处改写」——那读起来像「你这句话已经很好」，而事实是这一步没跑出结果。
+   */
+  if (!degraded && sorted.length === 0) {
+    degraded = '模型这次没有返回可用的改写（输出可能被截断）。这不代表这句话没有问题，建议重跑一次再下结论。';
+  }
+
+  const merged: AnnotatedDiff = {
+    items: sorted,
+    rewrite,
+    note: degraded ?? undefined,
+  };
+
+  return {
+    data: merged,
+    artifacts: [
+      artifact({
+        id: ctx.nextArtifactId('annotated-diff'),
+        type: 'annotated-diff',
+        title: `${guide.label}${sorted.length > 0 ? ` · ${sorted.length} 处` : ''}`,
+        data: merged,
+        actions: ['accept-all', 'accept-item', 'reject-item', 'write-to-task', 'make-video'],
+        writes: [{ target: 'tasks', summary: guide.writeSummary }],
+        confidence: degraded ? 0.48 : 0.8,
+      }),
+    ],
+    provenance: [
+      { field: 'items[].ruleId', source: 'rule-engine' },
+      { field: 'items[].reason', source: degraded ? 'rule-engine' : 'llm' },
+      { field: 'rewrite', source: 'llm' },
+    ],
+    tokens,
+    summary: degraded
+      ? `${sorted.length} 处${guide.label}（结果不完整 · 模型未完成）`
+      : `${sorted.length} 处${guide.label}`,
+  };
+}
+
+export const sentenceUpgradeTool = defineTool({
+  name: 'write.upgrade',
+  // 日语（语域两级）与英语（正式度 + 精确度）；韩语的升格待补自己的判据
+  langs: ['ja', 'en'],
+  cost: { tokens: 2000, ms: 5000 },
+  idempotent: false,
+  args: z.object({
+    text: z.string().min(2, '至少要给一句要升格的话'),
+    maxItems: z.number().int().min(1).max(8).default(5),
+  }),
+  run: (args, ctx) => runRewrite('upgrade', args, ctx),
+});
+
+export const keigoRewriteTool = defineTool({
+  name: 'write.keigo',
+  // 日语（尊敬語/謙譲語）与韩语（-시- / 드리다）；英语没有敬语体系，不开
+  langs: ['ja', 'ko'],
+  cost: { tokens: 2000, ms: 5000 },
+  idempotent: false,
+  args: z.object({
+    text: z.string().min(2, '至少要给一句要改写的话'),
+    maxItems: z.number().int().min(1).max(8).default(5),
+  }),
+  run: (args, ctx) => runRewrite('keigo', args, ctx),
+});
+
+// ---------------------------------------------------------------------------
 // profile.patch —— 只产补丁，不直接改档案
 // ---------------------------------------------------------------------------
 export const profilePatchTool = defineTool({
@@ -327,11 +527,20 @@ export const profilePatchTool = defineTool({
   }),
   async run(args, ctx) {
     const ruleData = ctx.bag['gra.rules'] as { errors: RuleError[] } | undefined;
-    const diff = ctx.bag['write.diff_review'] as AnnotatedDiff | undefined;
+    /**
+     * 三支「逐条对照」工具写的是同一个 AnnotatedDiff 结构，补丁要一起读。
+     * 只读 write.diff_review 的话，升格 / 敬语场景里模型给出的条目一条都进不了候选库 ——
+     * 而那两个场景恰恰以「模型补规则之外的判断」为主，漏读等于沉淀了个空。
+     */
+    const diffs = ['write.diff_review', 'write.upgrade', 'write.keigo']
+      .map((name) => ctx.bag[name] as AnnotatedDiff | undefined)
+      .filter((item): item is AnnotatedDiff => Boolean(item));
 
     const ruleIds = new Set<string>();
     for (const item of ruleData?.errors ?? []) if (item.ruleId) ruleIds.add(item.ruleId);
-    for (const item of diff?.items ?? []) if (item.ruleId) ruleIds.add(item.ruleId);
+    for (const diff of diffs) {
+      for (const item of diff.items ?? []) if (item.ruleId) ruleIds.add(item.ruleId);
+    }
 
     if (ruleIds.size === 0) {
       return { data: { applied: false, reason: '本次没有可沉淀的错因' }, summary: '无错因可写入' };
@@ -781,6 +990,8 @@ export const BUILTIN_TOOLS = [
   examRubricTool,
   grammarRulesTool,
   diffReviewTool,
+  sentenceUpgradeTool,
+  keigoRewriteTool,
   profilePatchTool,
   syntaxParseTool,
   syntaxContrastTool,

@@ -2668,6 +2668,78 @@
       "translation": "他常常忘记约定。",
       "errorRule": "KR-ER-29",
       "note": "负面频率"
+    },
+    {
+      "ref": "KR-221",
+      "name": "-(이)라면（假定）",
+      "level": "3",
+      "structure": "名词 + (이)라면",
+      "meaning": "表示假定「如果是……的话」",
+      "synonym": "-(으)면",
+      "example": "그런 물건이라면 미리 말을 했어야지요.",
+      "errorRule": null,
+      "note": "题目考点回补：解析标注「-(이)라면」",
+      "translation": "要是那种东西就该提前说。"
+    },
+    {
+      "ref": "KR-222",
+      "name": "N(으)로（原因·理由）",
+      "level": "3",
+      "structure": "名词 + (으)로",
+      "meaning": "接在名词后表示原因或理由，相当于「因为……」",
+      "synonym": "때문에",
+      "example": "실적 부진으로 구조 조정을 단행했다.",
+      "errorRule": null,
+      "note": "题目考点回补：词汇题解析「이유로」",
+      "translation": "因业绩不振而进行了结构调整。"
+    },
+    {
+      "ref": "KR-223",
+      "name": "N만이 아니라（不仅）",
+      "level": "4",
+      "structure": "名词 + 만이 아니라",
+      "meaning": "表示不只是前项，还有后项",
+      "synonym": "-(으)ㄹ 뿐만 아니라",
+      "example": "효율만이 아니라 연습 구조도 설계해야 한다.",
+      "errorRule": null,
+      "note": "题目考点回补：阅读推断题解析「효율만이 아니라」",
+      "translation": "不仅是效率，也要设计练习结构。"
+    },
+    {
+      "ref": "KR-224",
+      "name": "아무리 …-더라도（让步）",
+      "level": "4",
+      "structure": "아무리 + 动词/形容词 + -더라도",
+      "meaning": "无论前项程度如何，后项都不受影响",
+      "synonym": "아무리 …-아/어도",
+      "example": "아무리 바쁘더라도 식사는 거르지 마세요.",
+      "errorRule": null,
+      "note": "题目考点回补：语法题解析「아무리 …더라도」",
+      "translation": "再忙也不要不吃饭。"
+    },
+    {
+      "ref": "KR-225",
+      "name": "-(으)십시오（请求·命令）",
+      "level": "2",
+      "structure": "动词词干 + (으)십시오",
+      "meaning": "书面语中礼貌地提出要求或指示",
+      "synonym": "-(으)세요",
+      "example": "자신의 의견을 400자로 쓰십시오.",
+      "errorRule": null,
+      "note": "题目考点回补：写作题题干「쓰십시오」",
+      "translation": "请写 400 字左右的自己的意见。"
+    },
+    {
+      "ref": "KR-226",
+      "name": "N이 아니라（不是……而是）",
+      "level": "3",
+      "structure": "名词 + 이 아니라 + 名词",
+      "meaning": "否定前项并给出修正后的说法",
+      "synonym": "N가 아니라",
+      "example": "기억은 저장이 아니라 재구성에 가깝습니다.",
+      "errorRule": null,
+      "note": "题目考点回补：听力题解析「저장이 아니라」",
+      "translation": "记忆与其说是储存，不如说是重构。"
     }
   ],
   "rules": [

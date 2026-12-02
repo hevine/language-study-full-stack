@@ -35,7 +35,7 @@
  */
 import { z } from 'zod';
 import type { ProsodyMeasurement } from '../../domain/speech';
-import type { ErrorTaxonomyPort, LevelScalePort, LlmPort, PhonologyPort, SyntaxPort, TokenizerPort } from '../ports';
+import type { ErrorTaxonomyPort, LevelScalePort, LlmPort, PhonologyPort, SyntaxPort, TokenizerPort, RewriteGuidance} from '../ports';
 import type { LangToken, SyntaxNode } from '../types';
 
 // ---------------------------------------------------------------------------
@@ -981,6 +981,209 @@ const SPACING_FIX: Array<{ pattern: RegExp; problem: string; fix: (matched: stri
   },
 ];
 
+// ---------------------------------------------------------------------------
+// 敬语（높임법）：主语尊敬 -시- 与谦让 드리다
+//
+// 韩语敬语是三条独立的轴，混成一条就必然给出错改法：
+//   ① 주체 높임 —— 主语是长辈 / 上级 → 谓语加 -시-（가다 → 가시다）
+//   ② 객체 높임 —— 宾语 / 受惠者是长辈 → 换谦让动词（주다 → 드리다，보다 → 뵙다）
+//   ③ 상대 높임 —— 听话人等级 → 终结语尾（합니다 / 해요 / 해）
+// 这里只做 ① ②：它们的判据是字形上确定的。③ 属于语体（register），已在别处判。
+//
+// **表为什么按「字形对应」而不是按形态生成**：
+// 实测 `참석했습니다` 会被切成词干「참석했」+ 语尾「습니다」—— 过去时被吸进了词干。
+// 想从「하 + 시 + 었 + 습니다」倒推表面形，要处理 시+었→셨、시+ㅂ→십 一串音变，
+// 而学生需要的只是「참석했습니다 → 참석하셨습니다」这一组对应。
+// 所以这里就是一张对照表：**能对上的才报，对不上就不报**（宁可漏，不可错）。
+// ---------------------------------------------------------------------------
+
+/** 需要 -시- 的主语：带 님 的一律算，其余是常用亲属 / 职务 / 敬称 */
+const HONORIFIC_NOUNS = new Set([
+  '어머니', '아버지', '부모', '할머니', '할아버지', '외할머니', '외할아버지', '장인', '장모',
+  '선생', '교수', '원장', '사장', '회장', '이사', '부장', '팀장', '과장', '차장', '대리', '실장',
+  '대표', '선배', '손님', '어른', '의사', '주무관', '국장', '청장',
+]);
+
+/** 第一人称：主语是自己时**不能**加 -시-（那是在抬高自己） */
+const SELF_STEMS = new Set(['저', '제', '나', '내', '저희']);
+
+/** 引述句：谓语属于主句，不属于前面那个主语（부장님이 오라고 했습니다） */
+const QUOTATIVE = /(라고|다고|냐고|자고)$/;
+
+/** 심리 형용사：선생님이 좋습니다 是「我喜欢老师」，主语不是老师，不能加 -시- */
+const PSYCH_PREDICATES = new Set(['좋', '싫', '무섭', '부럽', '그립']);
+
+/**
+ * 语尾对应表：普通形 → 敬语形（-시- 已融合进字形，不再单独加）。
+ * 元音词干与辅音词干取不同一列：가다→가십니다，읽다→읽으십니다。
+ */
+const HONORIFIC_ENDING: Record<string, { vowel: string; cons: string }> = {
+  '습니다': { vowel: '십니다', cons: '으십니다' },
+  '니다': { vowel: '십니다', cons: '으십니다' },
+  '었습니다': { vowel: '셨습니다', cons: '으셨습니다' },
+  '았습니다': { vowel: '셨습니다', cons: '으셨습니다' },
+  '었어요': { vowel: '셨어요', cons: '으셨어요' },
+  '았어요': { vowel: '셨어요', cons: '으셨어요' },
+  '어요': { vowel: '세요', cons: '으세요' },
+  '아요': { vowel: '세요', cons: '으세요' },
+  '었다': { vowel: '셨다', cons: '으셨다' },
+  '았다': { vowel: '셨다', cons: '으셨다' },
+  '는다': { vowel: '신다', cons: '으신다' },
+  '나요': { vowel: '시나요', cons: '으시나요' },
+  '을까요': { vowel: '실까요', cons: '으실까요' },
+  '습니까': { vowel: '십니까', cons: '으십니까' },
+  '다': { vowel: '시다', cons: '으시다' },
+};
+
+/** 「했」把过去时吸进了词干，还原后要按过去语尾查表 */
+const PAST_KEY: Record<string, string> = {
+  '습니다': '었습니다',
+  '니다': '었습니다',
+  '어요': '었어요',
+  '아요': '었어요',
+  '다': '었다',
+  '는다': '었다',
+};
+
+/**
+ * 收缩过去形：过去时被压进了末音节（오+았→왔）。
+ * 只收确定能还原的常用形，认不出就返回 null —— 猜错的敬语比不报更伤人。
+ */
+const PAST_CONTRACTED: Record<string, string> = {
+  '했': '하', '왔': '오', '갔': '가', '봤': '보', '줬': '주', '샀': '사',
+  '됐': '되', '섰': '서', '켰': '켜', '잤': '자', '놨': '두', '췄': '추',
+};
+
+/**
+ * 不规则尊敬动词：这些词不是「词干 + 시」，而是整个词换形。
+ * 只收确定有敬语形的常用词，缺的宁可不报。
+ */
+const HONORIFIC_VERBS: Record<string, Record<string, string>> = {
+  '있': {
+    '습니다': '계십니다', '었습니다': '계셨습니다', '어요': '계세요', '었어요': '계셨어요',
+    '다': '계시다', '었다': '계셨다', '는다': '계신다',
+  },
+  '먹': {
+    '습니다': '드십니다', '었습니다': '드셨습니다', '어요': '드세요', '었어요': '드셨어요',
+    '다': '드시다', '었다': '드셨다', '는다': '드신다',
+  },
+  '자': {
+    '습니다': '주무십니다', '었습니다': '주무셨습니다', '어요': '주무세요', '었어요': '주무셨어요',
+    '다': '주무시다', '었다': '주무셨다', '는다': '주무신다',
+  },
+  '말하': {
+    '습니다': '말씀하십니다', '었습니다': '말씀하셨습니다', '어요': '말씀하세요',
+    '었어요': '말씀하셨어요', '다': '말씀하시다', '었다': '말씀하셨다', '는다': '말씀하신다',
+  },
+  '죽': {
+    '습니다': '돌아가십니다', '었습니다': '돌아가셨습니다', '다': '돌아가시다', '었다': '돌아가셨다',
+  },
+  '아프': {
+    '습니다': '편찮으십니다', '었습니다': '편찮으셨습니다', '다': '편찮으시다',
+  },
+};
+
+/** 谦让语只用在自己一方：方向反了就是错改法 */
+const WRONG_DIRECTION: Record<string, string> = {
+  '말씀드렸습니다': '말씀하셨습니다',
+  '말씀드렸어요': '말씀하셨어요',
+  '말씀드렸다': '말씀하셨다',
+  '드렸습니다': '주셨습니다',
+  '드렸어요': '주셨어요',
+};
+
+/** 주다 → 드리다：受惠者是长辈时的固定对应 */
+const HUMBLE_GIVE: Record<string, string> = {
+  '주었습니다': '드렸습니다', '줬습니다': '드렸습니다', '줍니다': '드립니다',
+  '주었어요': '드렸어요', '줬어요': '드렸어요', '줘요': '드려요',
+  '주었다': '드렸다', '줬다': '드렸다', '준다': '드린다',
+};
+
+function isHonorificNoun(stem: string): boolean {
+  return HONORIFIC_NOUNS.has(stem) || stem.endsWith('님');
+}
+
+/** 词干末音的形状决定用哪一列对应：ㄹ 脱落、ㅂ 变 우、ㄷ/ㅅ 不规则直接放弃 */
+function honorificShape(stem: string): { base: string; shape: 'vowel' | 'cons' } | null {
+  const last = lastChar(stem);
+  if (!last) return null;
+  const jong = jongseongOf(last);
+  if (jong < 0) return null;
+  if (jong === 8) return { base: stem.slice(0, -1) + stripFinalConsonant(last), shape: 'vowel' };
+  if (jong === 17) return { base: stem.slice(0, -1) + stripFinalConsonant(last) + '우', shape: 'vowel' };
+  // ㄷ / ㅅ 不规则（묻다→물으시다, 낫다→나으시다）不做：错的敬语比不报更糟
+  if (jong === 7 || jong === 19) return null;
+  return { base: stem, shape: jong === 0 ? 'vowel' : 'cons' };
+}
+
+/**
+ * 把「词干 + 语尾」归一成「可查表的词干 + 语尾键」。
+ *
+ * 两处字形会被糊在一起，必须先拆开再查表：
+ * - 过去时收缩进词干：참석했 + 습니다 / 왔 + 습니다；
+ * - `ㅂ니다` 的 ㅂ 被切进了词干：갑니다 → 「갑」+「니다」，那个 ㅂ 不是 ㅂ 不规则。
+ */
+function honorificInput(item: KoEojeol): { stem: string; key: string } | null {
+  const suffix = item.ending?.suffix;
+  if (!suffix) return null;
+
+  const last = lastChar(item.stem);
+  if (!last) return null;
+  const jong = jongseongOf(last);
+
+  if (jong === 20) {
+    // ㅆ 收尾可能是过去时被压进末音节（왔/갔/했），也可能本来就有（있/없）。
+    // 只有认识的那几个才按收缩形还原，rest 继续按普通词干查表。
+    const pastBase = PAST_CONTRACTED[last];
+    if (pastBase) {
+      return { stem: item.stem.slice(0, -1) + pastBase, key: PAST_KEY[suffix] ?? suffix };
+    }
+  }
+
+  if ((suffix === '니다' || suffix === '니까') && jong === 17) {
+    // 갑니다 / 갑니까：ㅂ 属于语尾，不是词干的 ㅂ 不规则
+    return { stem: item.stem.slice(0, -1) + stripFinalConsonant(last), key: `습${suffix}` };
+  }
+
+  return { stem: item.stem, key: suffix };
+}
+
+/** 把一个谓语 어절 变成敬语形；对不上表就返回 null（宁可不报） */
+export function honorifyPredicate(item: KoEojeol): string | null {
+  const ending = item.ending;
+  if (!ending) return null;
+  // 语尾里已经带 시/셨 = 已是敬语。只看语尾，不看词干：시작했습니다 的 시 不是敬语
+  if (/시|셨/.test(ending.suffix)) return null;
+  if (PSYCH_PREDICATES.has(item.stem)) return null;
+
+  const input = honorificInput(item);
+  if (!input) return null;
+
+  const irregular = HONORIFIC_VERBS[input.stem];
+  if (irregular) return irregular[input.key] ?? null;
+
+  const shape = honorificShape(input.stem);
+  if (!shape) return null;
+  const endingMap = HONORIFIC_ENDING[input.key];
+  if (!endingMap) return null;
+  return `${shape.base}${endingMap[shape.shape]}`;
+}
+
+/** 按终结语尾切小句：主语只管辖自己那一小句的谓语 */
+function splitClauses(eojeol: KoEojeol[]): KoEojeol[][] {
+  const clauses: KoEojeol[][] = [];
+  let current: KoEojeol[] = [];
+  for (const item of eojeol) {
+    current.push(item);
+    if (item.ending?.kind === 'final' || item.ending?.kind === 'connective') {
+      clauses.push(current);
+      current = [];
+    }
+  }
+  if (current.length > 0) clauses.push(current);
+  return clauses;
+}
+
 export function scanKorean(text: string): KoRuleError[] {
   const out: KoRuleError[] = [];
   const eojeol = analyzeKo(text);
@@ -1065,7 +1268,10 @@ export function scanKorean(text: string): KoRuleError[] {
   // ---- 时制：过去时间词 + 现在时谓语 ----
   const pastAdverb = eojeol.find((item) => PAST_ADVERBS.has(item.stem));
   const predicate = [...eojeol].reverse().find((item) => item.ending?.kind === 'final');
-  if (pastAdverb && predicate?.ending && predicate.ending.tense === 'present') {
+  // 참석했습니다 会被切成「참석했」+「습니다」，语尾标的是现在时，但过去时在词干里。
+  // 不排掉这一类，正确句子会被报「过去时间词配现在时」。
+  const pastInStem = Boolean(predicate && jongseongOf(lastChar(predicate.stem)) === 20);
+  if (pastAdverb && predicate?.ending && predicate.ending.tense === 'present' && !pastInStem) {
     pushError(out, {
       // 引用**谓语本身**：原来截原文前 60 字，高亮的是段落开头，跟这处错误没关系
       quote: predicate.text,
@@ -1098,20 +1304,73 @@ export function scanKorean(text: string): KoRuleError[] {
     }
   }
 
-  // ---- 敬语：께서 后面必须接 드시다/잡수시다 这类尊敬动词 ----
-  const hasHonorificSubject = eojeol.some((item) => item.particle?.surface === '께서');
-  if (hasHonorificSubject) {
-    const hasHonorificVerb = eojeol.some((item) => /드시|잡수|주무시|계시|하시|가시|오시/.test(item.stem));
-    const plainVerb = eojeol.find((item) => /^(먹|자|마시|있|없)/.test(item.stem) && item.ending);
-    if (!hasHonorificVerb && plainVerb) {
+  // ---- 敬语① 主语尊敬：主语是长辈 / 上级，谓语必须有 -시- ----
+  for (const clause of splitClauses(eojeol)) {
+    // 引述句里谓语属于主句（부장님이 오라고 했습니다），不能算到前面那个主语头上
+    if (clause.some((item) => QUOTATIVE.test(item.text))) continue;
+
+    const subject = clause.find((item) => {
+      const particle = item.particle?.surface;
+      if (!particle) return false;
+      // 主语是自己时不能加 -시-：那是在抬高自己
+      if (SELF_STEMS.has(item.stem)) return false;
+      // 께서 本身就标了尊敬，名词不必在表里
+      if (particle === '께서') return true;
+      return (particle === '이' || particle === '가') && isHonorificNoun(item.stem);
+    });
+    if (!subject) continue;
+
+    // 谦让语方向反了（부장님이 말씀드렸습니다）单独一条：改法不是加 -시-，是换成尊敬语
+    const wrong = clause.find((item) => WRONG_DIRECTION[item.text]);
+    if (wrong) {
       pushError(out, {
         ruleId: 'honorific',
-        quote: plainVerb.text,
-        problem: '主语用了「께서」（尊敬），谓语却是普通动词 —— 尊敬要同时落在主语助词和动词上',
-        suggestion: '换成尊敬动词：먹다→드시다/잡수시다，자다→주무시다，있다→계시다',
+        quote: wrong.text,
+        problem:
+          `「${subject.text}」是对方 / 长辈，动作由他做 —— ` +
+          '谦让语（드리다 / 뵙다）只能用于自己一方的动作，用在对方身上方向反了',
+        suggestion: WRONG_DIRECTION[wrong.text],
         severity: 'must-fix',
       });
+      continue;
     }
+
+    const predicate = [...clause].reverse().find((item) => item.ending);
+    if (!predicate || predicate === subject) continue;
+    const honorific = honorifyPredicate(predicate);
+    if (!honorific) continue;
+
+    pushError(out, {
+      ruleId: 'honorific',
+      quote: predicate.text,
+      problem:
+        `「${subject.text}」是长辈 / 上级，谓语却没有 -시- —— ` +
+        '韩语的主语尊敬必须落到谓语上，只把助词换成 께서 不够',
+      suggestion: honorific,
+      severity: 'must-fix',
+    });
+  }
+
+  // ---- 敬语② 谦让：给长辈东西用 드리다，不用 주다 ----
+  for (const clause of splitClauses(eojeol)) {
+    const receiver = clause.find(
+      (item) => item.particle?.surface === '께' && isHonorificNoun(item.stem),
+    );
+    if (!receiver) continue;
+    // 只在自己做这件事时判：主语省略时不动，避免把「他给长辈」也算进来
+    if (!clause.some((item) => SELF_STEMS.has(item.stem))) continue;
+    const give = clause.find((item) => HUMBLE_GIVE[item.text]);
+    if (!give) continue;
+
+    pushError(out, {
+      ruleId: 'honorific',
+      quote: give.text,
+      problem:
+        `受惠者是「${receiver.stem}」（长辈 / 上级），给长辈东西要用谦让动词 드리다，` +
+        '用 주다 是把对方当平辈',
+      suggestion: HUMBLE_GIVE[give.text],
+      severity: 'must-fix',
+    });
   }
 
   // ---- 单位名词：人数不能用 개/마리 ----
@@ -1409,5 +1668,28 @@ export const koPhonology: PhonologyPort = {
       // 而不是在产物层写 if (lang === 'ja') —— 那是内核明令禁止的。
       ...(pitch ? { prosody: { pitch } } : {}),
     };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// 改写判据（韩语）：敬语是三条轴 —— 주체 / 객체 / 상대 높임
+// ---------------------------------------------------------------------------
+export const koRewrite: Partial<Record<'upgrade' | 'keigo', RewriteGuidance>> = {
+  keigo: {
+    label: '敬语改写',
+    goal:
+      '把这段话改成对上司 / 客户 / 长辈可用的韩语，逐处指出「谁做这个动作」，' +
+      '标明该用 주체 높임（-시-）、객체 높임（드리다 / 뵙다）还是 상대 높임（합니다体 / 해요体），' +
+      '最后给一版整句改写。',
+    rules: [
+      '判定顺序不能乱：先看主语是不是要尊敬的人（선생님 / 부장님 / 어머니 / 손님），再看动作是谁做的（对方做→加 -시-；我给对方做→换 드리다 / 뵙다），最后看听话人等级（합니다体 / 해요体）。',
+      '尊敬动词不能再加 -시-：드시다・잡수시다・계시다・주무시다・말씀하시다・돌아가시다・편찮으시다。',
+      '谦让语只能用于自己一方：제가 말씀드렸습니다 ↔ 부장님이 말씀하셨습니다；不能说 부장님이 말씀드렸습니다。',
+      '事物不加 -시-：음식이 맛있으십니다 是错的；自己也不抬高：제가 가십니다 是错的。',
+      '同一段里 하십시오体 与 해요体 不要混用；书面报告用 합니다体，日记 / 随笔才用 한다体。',
+      '原句已是正确敬语时不要硬改：可以给更简的说法并说明为什么更自然，但要标 severity: style。',
+      '解析（reason）用中文写；韩语术语保留原文（-시- / 드리다 / 주체 높임）。界面是中文的。',
+    ].join('\n'),
+    writeSummary: '把改后的敬语记进复习队列（下次换你说一遍）',
   },
 };

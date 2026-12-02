@@ -16,10 +16,10 @@ import { fileURLToPath } from 'node:url';
 
 const NEW_NAME = '@waiyubaodian/explain-video';
 const LEGACY_NAMES = ['@waiyu/explain-video', 'waiyu-explain-video'];
-/** SDK 仓库位置：可用环境变量 EXPLAIN_SDK_DIR 覆盖，默认取同级 WorkBuddy 工作区 */
+/** SDK 仓库位置：可用环境变量 EXPLAIN_SDK_DIR 覆盖，默认取同级项目目录 */
 const SDK_DIR = process.env.EXPLAIN_SDK_DIR
   ? path.resolve(process.env.EXPLAIN_SDK_DIR)
-  : fileURLToPath(new URL('../../../2026-11-21-11-52-51/explain-video-sdk', import.meta.url));
+  : fileURLToPath(new URL('../../explain-video-sdk', import.meta.url));
 
 const projectRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const CODE_DIRS = ['web/src', 'server/src'];

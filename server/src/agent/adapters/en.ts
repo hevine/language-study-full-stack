@@ -12,7 +12,7 @@
  */
 import { z } from 'zod';
 import type { ProsodyMeasurement } from '../../domain/speech';
-import type { LlmPort, ErrorTaxonomyPort, LevelScalePort, PhonologyPort, SyntaxPort, TokenizerPort } from '../ports';
+import type { LlmPort, ErrorTaxonomyPort, LevelScalePort, PhonologyPort, SyntaxPort, TokenizerPort, RewriteGuidance} from '../ports';
 import { SyntaxTreeSchema } from '../protocols';
 import type { LangToken, SyntaxNode } from '../types';
 
@@ -50,8 +50,94 @@ interface EnCheck {
   severity: 'must-fix' | 'should-fix' | 'style';
   pattern: RegExp;
   problem: string;
-  fix: (matched: string) => string;
+  /** 捕获组要传给 fix，否则建议里会出现 undefined（韩语那边踩过同一个坑） */
+  fix: (matched: string, ...groups: string[]) => string;
 }
+
+// ---- 语域（register）：句子升格场景的确定性判据 ----
+//
+// 英语没有日语的「常体/敬体」两级，也没有韩语的 -시-，它只有一条轴：**正式度 + 精确度**。
+// 判据是三件字形上确定的事：
+//   ① 缩写（don't）→ 展开（do not）；② 口语量词 / 泛词（a lot of / kids）→ 精确词；
+//   ③ 短语动词（find out）→ 单词动词（determine）。
+// 这三类都不是「词更难了」，而是「同一个意思在正式语域里换了个说法」——
+// 升格场景如果只教生僻词，学生写出来的东西会又长又怪。
+const CONTRACTION_EXPAND: Record<string, string> = {
+  "don't": 'do not', "can't": 'cannot', "won't": 'will not', "isn't": 'is not',
+  "aren't": 'are not', "doesn't": 'does not', "didn't": 'did not', "it's": 'it is',
+  "that's": 'that is', "i'm": 'I am', "you're": 'you are', "we're": 'we are',
+  "they're": 'they are', "there's": 'there is', "haven't": 'have not', "hasn't": 'has not',
+  "wouldn't": 'would not', "shouldn't": 'should not', "couldn't": 'could not',
+  "let's": 'let us', "we've": 'we have', "i've": 'I have', "you've": 'you have',
+};
+
+const REGISTER_CHECKS: EnCheck[] = [
+  {
+    ruleId: 'register',
+    severity: 'style',
+    pattern: /\b(don't|can't|won't|isn't|aren't|doesn't|didn't|it's|that's|I'm|you're|we're|they're|there's|haven't|hasn't|wouldn't|shouldn't|couldn't|let's|we've|I've|you've)\b/gi,
+    problem: '缩写形式属于口语；正式写作要展开成完整形式',
+    fix: (matched) => {
+      const key = matched.toLowerCase().replace(/’/g, "'");
+      const full = CONTRACTION_EXPAND[key];
+      if (!full) return matched;
+      // 句首保持大写，别把 But 改成 but
+      return matched[0] === matched[0].toUpperCase() ? full[0].toUpperCase() + full.slice(1) : full;
+    },
+  },
+  {
+    ruleId: 'register',
+    severity: 'style',
+    pattern: /\b(a lot of|lots of)\b/gi,
+    problem: '口语量词；正式写作按可数性换成 many / much / a considerable number of',
+    fix: () => 'many',
+  },
+  {
+    ruleId: 'register',
+    severity: 'style',
+    pattern: /\b(kids|stuff|okay|maybe)\b/gi,
+    problem: '口语词；正式写作有对应的书面词',
+    fix: (matched) =>
+      ({ kids: 'children', stuff: 'material', okay: 'acceptable', maybe: 'perhaps' })[
+        matched.toLowerCase()
+      ] ?? matched,
+  },
+  {
+    ruleId: 'register',
+    severity: 'style',
+    pattern: /\bbig\s+(problem|issue|role|impact|difference|challenge|change)s?\b/gi,
+    problem: 'big 是口语程度词；正式写作按语义换成 significant / substantial / major',
+    fix: (matched) => matched.replace(/\bbig\b/i, 'significant'),
+  },
+  {
+    ruleId: 'register',
+    severity: 'style',
+    pattern: /(^|[.!?]\s+)(But|And)\b/g,
+    problem: '句首用 But / And 是口语连接；正式写作换 However / Moreover',
+    fix: (matched, lead: string, word: string) => `${lead}${word === 'But' ? 'However' : 'Moreover'}`,
+  },
+  {
+    ruleId: 'register',
+    severity: 'style',
+    pattern: /\b(find|found|finding)\s+out\b|\bput\s+off\b|\bputs\s+off\b|\bgo\s+up\b|\bwent\s+up\b|\blook\s+into\b|\blooked\s+into\b|\bdeal\s+with\b|\bdealt\s+with\b|\bset\s+up\b|\bsets\s+up\b|\bcome\s+up\s+with\b|\bcame\s+up\s+with\b|\bpoint\s+out\b|\bpointed\s+out\b|\bcarry\s+out\b|\bcarried\s+out\b/gi,
+    problem: '短语动词属口语；正式写作换成对应的单词动词（determine / postpone / increase / investigate / address / establish / devise / indicate / conduct）',
+    fix: (matched) => {
+      const key = matched.toLowerCase();
+      const map: Record<string, string> = {
+        'find out': 'determine', 'found out': 'determined', 'finding out': 'determining',
+        'put off': 'postpone', 'puts off': 'postpones',
+        'go up': 'increase', 'went up': 'increased',
+        'look into': 'investigate', 'looked into': 'investigated',
+        'deal with': 'address', 'dealt with': 'addressed',
+        'set up': 'establish', 'sets up': 'establishes',
+        'come up with': 'devise', 'came up with': 'devised',
+        'point out': 'indicate', 'pointed out': 'indicated',
+        'carry out': 'conduct', 'carried out': 'conducted',
+      };
+      return map[key] ?? matched;
+    },
+  },
+];
 
 const EN_CHECKS: EnCheck[] = [
   {
@@ -111,6 +197,8 @@ const EN_CHECKS: EnCheck[] = [
     problem: '标点前多了空格',
     fix: (matched) => matched.trimStart(),
   },
+  // 语域放在最后：语法错先报，风格建议排后面（界面上也是这个顺序）
+  ...REGISTER_CHECKS,
 ];
 
 export function scanEnglish(text: string): Array<{
@@ -138,7 +226,7 @@ export function scanEnglish(text: string): Array<{
           ruleId: check.ruleId,
           quote,
           problem: check.problem,
-          suggestion: check.fix(quote),
+          suggestion: check.fix(quote, ...match.slice(1)),
           severity: check.severity,
         });
       }
@@ -444,5 +532,27 @@ export const enTaxonomy: ErrorTaxonomyPort = {
   },
   ruleIds() {
     return [...new Set(EN_CHECKS.map((check) => check.ruleId))];
+  },
+};
+
+// ---------------------------------------------------------------------------
+// 改写判据（英语）：只有一条轴 —— 正式度 + 精确度
+// ---------------------------------------------------------------------------
+export const enRewrite: Partial<Record<'upgrade' | 'keigo', RewriteGuidance>> = {
+  upgrade: {
+    label: '句子升格',
+    goal:
+      '把这句话升到更正式、更精确的语域：缩写展开、口语词换书面词、短语动词换单词动词、' +
+      '句首 But / And 换连接副词，逐处给出「改前 / 改后 / 为什么」，最后给一版整句改写。',
+    rules: [
+      '判据是「正式度 + 精确度」，不是「词更长」：find out → determine 是对的，use → utilize 是错的（那是把简单词写复杂）。',
+      '缩写一律展开：don\'t → do not，it\'s → it is。句首 But / And → However / Moreover。',
+      '口语量词与泛词要收窄：a lot of → many / much，kids → children，stuff → material，big problem → significant problem。',
+      '禁止：堆生僻词、把句子拉长到原文 1.5 倍以上、把 may 改成 will、把「可能」写成「一定」。',
+      '原句本身有语法错误时按错误处理（must-fix，ruleId 从白名单选），同一处不要既报错又报升格。',
+      '只做语言层面的升格：不改观点、不改人称、不改段落顺序。',
+      '解析（reason）用中文写；英文术语保留原形（register / phrasal verb）。界面是中文的。',
+    ].join('\n'),
+    writeSummary: '把这一句的升格挂到今日任务，进复习队列',
   },
 };

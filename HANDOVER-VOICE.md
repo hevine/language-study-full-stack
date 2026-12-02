@@ -18,10 +18,10 @@
 ### 1.1 项目位置
 
 ```
-/Users/zhua/WorkBuddy/2026-11-04-12-41-53/waiyu-baodian
+/Users/zhua/workSpace/projects/waiyu-baodian
 ```
 
-注意：当前会话工作区 `/Users/zhua/WorkBuddy/2026-11-22-13-05-03` 不是源码目录，不要在那里找代码。
+注意：当前会话工作区 `/Users/zhua/workSpace/projects` 不是源码目录，不要在那里找代码。
 
 ### 1.2 Node 版本坑（最容易踩，会让你以为代码坏了）
 
@@ -35,7 +35,7 @@ $ /usr/local/bin/node -v   # v24.12.0  ← 必须用这个
 Node 22 下加载会报 `NODE_MODULE_VERSION 137 vs 127`。所有脚本 / 服务统一用：
 
 ```bash
-cd /Users/zhua/WorkBuddy/2026-11-04-12-41-53/waiyu-baodian
+cd /Users/zhua/workSpace/projects/waiyu-baodian
 PATH=/usr/local/bin:$PATH npm run dev        # 开发：后端 4399 + 前端 5199
 PATH=/usr/local/bin:$PATH npm run build      # 前端构建
 PATH=/usr/local/bin:$PATH npm run typecheck  # 类型检查

@@ -13,9 +13,9 @@ import type { AgentDeps, LanguagePorts } from '../ports';
 import { loadScenePacks } from '../scenes/loader';
 import { BUILTIN_TOOLS } from '../tools/builtin';
 import { ToolRegistry } from '../tools/registry';
-import { createEnSyntax, enLevel, enPhonology, enTaxonomy, enTokenizer } from './en';
-import { createJaSyntax, jaLevel, jaPhonology, jaTaxonomy, jaTokenizer } from './ja';
-import { createKoSyntax, koLevel, koPhonology, koTaxonomy, koTokenizer } from './ko';
+import { createEnSyntax, enLevel, enPhonology, enRewrite, enTaxonomy, enTokenizer } from './en';
+import { createJaSyntax, jaLevel, jaPhonology, jaRewrite, jaTaxonomy, jaTokenizer } from './ja';
+import { createKoSyntax, koLevel, koPhonology, koRewrite, koTaxonomy, koTokenizer } from './ko';
 import { createAsrPort } from './asr';
 import { createLlmPort } from './llm';
 import { createMediaPort } from './media';
@@ -35,6 +35,7 @@ function buildRuntime(): AgentRuntime {
     taxonomy: enTaxonomy,
     phonology: enPhonology,
     level: enLevel,
+    rewrite: enRewrite,
   };
 
   // 日语：分词走 kuromoji 词典，句法按文节算，规则集是助词／活用／敬语那一套
@@ -44,6 +45,7 @@ function buildRuntime(): AgentRuntime {
     taxonomy: jaTaxonomy,
     phonology: jaPhonology,
     level: jaLevel,
+    rewrite: jaRewrite,
   };
 
   // 韩语：空格即词边界（어절），句法按 조사 定角色，规则集是助词／语尾／语体那一套
@@ -53,6 +55,7 @@ function buildRuntime(): AgentRuntime {
     taxonomy: koTaxonomy,
     phonology: koPhonology,
     level: koLevel,
+    rewrite: koRewrite,
   };
 
   const deps: AgentDeps = {

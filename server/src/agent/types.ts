@@ -31,6 +31,18 @@ export const SCENE_CATEGORIES = [
   'exam',
   'translation',
   'peripheral',
+  /**
+   * 升格与敬语改写。
+   *
+   * 为什么单独立类，而不是塞进 writing：写作类是「按 rubric 打分」，这两类是
+   * 「把一句话换到另一个语域 / 敬语层级」—— 不给分数、只给逐处对照。
+   * 混在写作里会让日语用户点进去看到「JLPT 写作评分维度」这种不存在的标准。
+   *
+   * 也正因为是独立类目，语言包可以用 supported 精确控制谁能用：
+   * 日语两个都开，英语 / 韩语暂不开（韩语有敬语法，但它考的是 TOPIK，另有场景）。
+   */
+  'upgrade',
+  'honorific',
 ] as const;
 export type SceneCategory = (typeof SCENE_CATEGORIES)[number];
 

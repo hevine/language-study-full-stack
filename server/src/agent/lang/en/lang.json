@@ -1,12 +1,29 @@
 {
   "code": "en",
   "name": "英语",
-  "script": ["latin"],
+  "script": [
+    "latin"
+  ],
   "tokenizer": "whitespace",
   "syntax": "tree",
   "phonology": "ipa",
-  "levelScale": { "id": "cefr", "bands": ["A1", "A2", "B1", "B2", "C1", "C2"] },
-  "exams": ["toefl", "ielts", "cet6", "kaoyan"],
+  "levelScale": {
+    "id": "cefr",
+    "bands": [
+      "A1",
+      "A2",
+      "B1",
+      "B2",
+      "C1",
+      "C2"
+    ]
+  },
+  "exams": [
+    "toefl",
+    "ielts",
+    "cet6",
+    "kaoyan"
+  ],
   "scenes": {
     "supported": [
       "vocab",
@@ -17,7 +34,8 @@
       "speaking",
       "exam",
       "translation",
-      "peripheral"
+      "peripheral",
+      "upgrade"
     ],
     "unsupported": {}
   }

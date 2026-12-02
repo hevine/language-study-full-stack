@@ -1,0 +1,72 @@
+{
+  "id": "sentence-upgrade",
+  "title": "句子升格",
+  "version": "0.1.0",
+  "category": "upgrade",
+  "modes": [
+    "ask",
+    "craft"
+  ],
+  "match": {
+    "examples": [
+      "把这句话写高级点",
+      "这句话怎么说得更高级",
+      "帮我升格这句日语",
+      "这句日语太简单了，改得书面一点",
+      "这句能换个更地道的说法吗",
+      "make this sentence more formal",
+      "rewrite this more professionally",
+      "how do I say this in academic English",
+      "这句英语能写得正式一点吗",
+      "这句是不是太幼稚了，能改成更像大人说的吗？别整太难，我还在N5",
+      "要单独发给部长，这句直接发是不是不太礼貌，帮我改成敬语，顺便讲下要点",
+      "ゼミの论文要用，这句太口语了，帮我整成だ・である体，再讲讲学术日语有啥套路",
+      "帮我瞅瞅这句有没有语病，总觉得读起来平平的，说不上来哪里不对",
+      "这句放邮件结尾太随便了吧，发给客户感觉会失礼，给我个能直接用的",
+      "返信いつも「わかりました」しか书かないんですけど、もっと堅い言い方ありませんか",
+      "这句英语太小学生了 帮我弄得高级点：I like playing basketball with my friends on the weekend.",
+      "这句要写进给客户的邮件 帮我升格一下 别显得太随便 改了哪简单说下",
+      "帮我看看这句有没有语法错误 总觉得读起来别扭 但又说不上来哪里别扭",
+      "is there a better way to say 'I want to join'?? it sounds so basic, i need it for my application letter",
+      "雅思考官老说我句子太 simple 这种句子一般从哪几个方向往上改啊 想听下思路",
+      "帮我把这句弄正式点 待会要发给老板 急"
+    ],
+    "signals": [
+      "只有一两句日语",
+      "想提高表达层级",
+      "句子本身没大错"
+    ]
+  },
+  "tools": [
+    "profile.read",
+    "gra.rules",
+    "write.upgrade",
+    "profile.patch"
+  ],
+  "artifacts": [
+    "annotated-diff"
+  ],
+  "budget": {
+    "maxSteps": 5,
+    "maxTokens": 9000,
+    "tts": false
+  },
+  "lang": {
+    "requires": [
+      "tokenize",
+      "syntax",
+      "errorTaxonomy",
+      "levelScale"
+    ],
+    "exams": {
+      "ja": [
+        "jlpt"
+      ],
+      "en": [
+        "*"
+      ]
+    }
+  },
+  "helpDefault": "L2",
+  "presenter": "diff-pane"
+}

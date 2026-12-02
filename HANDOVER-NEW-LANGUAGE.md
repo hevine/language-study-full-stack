@@ -3,7 +3,7 @@
 > **给谁读**：要给这个产品加第 4、第 5 门语言（法语 / 德语 / 西班牙语 / 俄语 / 泰语 …）的人。
 > 以本轮韩语接入（`adapters/ko.ts` + `lang/ko/`）为范例，写清**顺序、判据来源、验收线、踩过的坑**。
 > 姊妹文档：`HANDOVER-LANGUAGE.md` 管**主项目层**（计划/命题/批改/试卷/语音），本文管**学习台层**（`server/src/agent`）并以它为主线，§9 只做交叉引用。
-> 项目根目录：`/Users/zhua/WorkBuddy/2026-11-04-12-41-53/waiyu-baodian`（**不是**会话 workspace）。
+> 项目根目录：`/Users/zhua/workSpace/projects/waiyu-baodian`（**不是**会话 workspace）。
 
 ---
 
@@ -207,10 +207,20 @@ interface LevelScalePort {
 `unsupported` 的写法参考日语：
 
 ```json
-"unsupported": { "writing": "JLPT 不考写作。要不要试试「句子升格」或「敬语改写」？" }
+"unsupported": {
+  "writing": "JLPT 不考写作，日语没有评分标准可对。改用「句子升格」（把对但平的句子推到更高语域）或「敬语改写」（按谁做这个动作判尊敬語/謙譲語）。"
+}
 ```
 
 不是「不支持」，而是「不支持 + 给出口」。这是产品语气问题，不是技术问题。
+
+**但出口必须是真能走的门**：话术里提到的替代场景，要在同一份 `lang.json` 的 `supported` 里打开，并且 `scenes/` 下真的存在。只拒绝不替代，用户拿到的是一句「不行」—— 比不给理由更让人放弃。日语这条链路完整的形态是三处联动：
+
+| 位置 | 作用 |
+| --- | --- |
+| `writing-exam/scene.json` 的 `lang.exams.ja = []` | 让「不考」的场景不参与派单 |
+| `lang/ja/lang.json` 的 `unsupported.writing` | 用户主动要这个场景时，把理由和出口说清 |
+| `lang/ja/lang.json` 的 `supported` 加上 `upgrade` / `honorific` | 让出口真的能被路由到 |
 
 ### 3.2 `lang/<code>/errors.json`
 
@@ -486,7 +496,9 @@ server/src/agent/routes.ts:116, 529
 ```
 
 - `requires`：该场景依赖哪几个 Port。**这是自检项** —— 如果你的语言某个 Port 是「假实现」（比如 phonology 永远返回 null），就不该让它出现在需要它的场景里。
-- `lang.exams`：该语种在该场景下认哪些 `exam` 参数。空数组 = 明确不派这个场景（日语写作就是这么拦的）。`["*"]` = 全认。
+- `lang.exams`：该语种在该场景下认哪些 `exam` 参数。`["*"]` = 全认；不写这个语种 = 不限制。
+
+**`lang.exams` 是声明，不是闸门。** 它只经 `/api/agent/scenes` 带给前端做筛选与提示，真正决定「这个语种能不能进这个场景」的是 `lang.json` 的 `scenes` 白名单（`sceneSupport`）。想拦就用 `unsupported` 写理由，想静默不派就把它从 `supported` 里去掉 —— 写个空数组在这里不会拦住任何请求，这一点很容易误读（日语写作同时写了空数组和白名单，是双保险，不是二选一）。
 
 `exam` 参数对不上时行为要明确：不派场景 + 给一句话，不要「兜底跑一个通用版本」。
 
@@ -510,7 +522,7 @@ server/src/agent/routes.ts:116, 529
 按顺序做，每步有明确的通过标准。
 
 ```bash
-cd /Users/zhua/WorkBuddy/2026-11-04-12-41-53/waiyu-baodian
+cd /Users/zhua/workSpace/projects/waiyu-baodian
 export PATH=/usr/local/bin:$PATH      # .node-version 是 24.12.0，系统默认 v22 会让 better-sqlite3 报 NODE_MODULE_VERSION 137 vs 127
 ```
 
@@ -588,7 +600,7 @@ export PATH=/usr/local/bin:$PATH      # .node-version 是 24.12.0，系统默认
 2. 教学上要按词性出题（动词/形容词专项），而三大类粒度不够；
 3. 不规则活用的误判开始出现在**用户可见的地方**（句法树里谓语被标成名词），而不只是内部字段。
 
-**装的时候怎么装才不破坏架构**：只替换 `koTokenizer` 的 `tokenize` / `lemmatize` 内部实现，`LangToken` 的输出形状不变 → `core/` 与四个场景一行不改。这是 Port 契约真正的价值：**换实现不改调用方**。
+**装的时候怎么装才不破坏架构**：只替换 `koTokenizer` 的 `tokenize` / `lemmatize` 内部实现，`LangToken` 的输出形状不变 → `core/` 与六个场景一行不改。这是 Port 契约真正的价值：**换实现不改调用方**。
 
 **如果暂时不装，至少别自信地错**：`pos: '체언'` + `confidence: 'high'` 用在 `도와요` 上是错误标注，比「判不出来」更危险。改法是把这类「词干以 워/와/라/러 结尾、且没有匹配到语尾」的 어절降为 `confidence: 'guess'`，让下游知道这一条不可靠。
 

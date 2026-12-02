@@ -53,6 +53,7 @@ const {
 const { runAsUser } = await import('../server/src/auth/requestScope');
 const { ensureKnowledgeBase } = await import('../server/src/services/knowledgeSeed');
 const { EN_TREE } = await import('../server/src/content/knowledge/en');
+const { JA_TREE } = await import('../server/src/content/knowledge/ja');
 const { KO_TREE } = await import('../server/src/content/knowledge/ko');
 const { KO_POOL } = await import('../server/src/data/exams/ko');
 const { treeFor } = await import('../server/src/content/knowledge');
@@ -146,6 +147,14 @@ try {
   for (const language of ['en', 'ja', 'ko'] as const) {
     const library = grammarLibrary(language);
     assert.ok(library, `${language} 没有内置语法库数据文件`);
+    // 题目考点回补点必须随教研主表重导一起保留，否则旧题会重新变成无语法关联
+    const supplemented: Partial<Record<'en' | 'ja' | 'ko', readonly string[]>> = {
+      ja: ['JP-211', 'JP-212', 'JP-213', 'JP-214', 'JP-215', 'JP-216', 'JP-217', 'JP-218', 'JP-219', 'JP-220', 'JP-221'],
+      ko: ['KR-221', 'KR-222', 'KR-223', 'KR-224', 'KR-225', 'KR-226'],
+    };
+    for (const ref of supplemented[language] ?? []) {
+      assert.ok(library.points.some((point) => point.ref === ref), `${language} 缺题目考点回补语法点 ${ref}`);
+    }
     const points = db
       .prepare(
         "SELECT code, parent_id, level_band, exam_id, section_key, meta_json FROM knowledge_points WHERE language = ? AND kind = 'grammar'",
@@ -248,9 +257,9 @@ try {
     assert.equal(en.points.length, 39, '英语 C1 档应为 39 个语法点');
     assert.ok(en.points.every((point) => point.level === 'C1'), '级别筛选混入了别的级别');
     const n3 = getGrammarLibrary('ja', { level: 'N3' });
-    assert.equal(n3.points.length, 40, '日语 N3 档应为 40 个语法点');
+    assert.equal(n3.points.length, 43, '日语 N3 档应为 43 个语法点（教研 40 + 回补 3）');
     const topik = getGrammarLibrary('ko', { level: '3' });
-    assert.equal(topik.points.length, 40, '韩语 3 级应为 40 个语法点');
+    assert.equal(topik.points.length, 43, '韩语 3 级应为 43 个语法点（教研 40 + 回补 3）');
     // EN-ER-01 主谓一致 被 10 个语法点共用；EN-ER-37 没有语法点挂接
     const rules = getGrammarLibrary('en').rules;
     assert.equal(rules.find((rule) => rule.ref === 'EN-ER-01')?.pointCount, 10, 'EN-ER-01 应覆盖 10 个语法点');
@@ -597,26 +606,45 @@ try {
       .all() as Array<{ is_primary: number; weight: number; kind: string; code: string }>;
     assert.ok(links.length > 0, '日语题没有挂接任何知识点');
     assert.ok(
-      links.every((link) => link.kind === 'vocab' && link.code.startsWith('ja.vocab.jp-v-')),
-      '日语题应挂到词汇节点，而不是题型或主题节点',
+      links.every((link) =>
+        ['vocab', 'question_type', 'grammar'].includes(link.kind) && link.code.startsWith('ja.'),
+      ),
+      '日语题应挂到词汇 / 题型 / 语法节点，不能挂到主题或无关节点',
     );
     const primaries = links.filter((link) => link.is_primary === 1);
-    // 41 道词汇题应全部有主考点：18 原有 + 10 回补词 + 13 规则/映射修复
     const vocabQuestions = count(
       "SELECT COUNT(*) AS n FROM questions WHERE language='ja' AND status='active' AND section_key='vocab'",
     );
-    const primaryQuestions = count(
+    // 词汇题继续由解析标注词作主证据；非词汇题由新增的题型骨架作主证据
+    const primaryVocabQuestions = count(
       `SELECT COUNT(DISTINCT q.id) AS n
          FROM questions q JOIN question_knowledge qk ON qk.question_id = q.id
+         JOIN knowledge_points kp ON kp.id = qk.knowledge_point_id
         WHERE q.language='ja' AND q.status='active' AND q.section_key='vocab'
-          AND qk.is_primary = 1`,
+          AND qk.is_primary = 1 AND kp.kind = 'vocab'`,
     );
-    assert.equal(primaryQuestions, vocabQuestions, '还有词汇题没主考点（应为 41/41）');
+    const primaryTypeQuestions = count(
+      `SELECT COUNT(DISTINCT q.id) AS n
+         FROM questions q JOIN question_knowledge qk ON qk.question_id = q.id
+         JOIN knowledge_points kp ON kp.id = qk.knowledge_point_id
+        WHERE q.language='ja' AND q.status='active' AND q.section_key <> 'vocab'
+          AND qk.is_primary = 1 AND kp.kind = 'question_type'`,
+    );
+    assert.equal(primaryVocabQuestions, vocabQuestions, '还有词汇题没主考点（应为 41/41）');
+    assert.equal(
+      primaryTypeQuestions,
+      jaPool.questions - vocabQuestions,
+      '还有非词汇题没挂到题型主考点',
+    );
     assert.ok(primaries.every((link) => link.weight === 1), '主考点权重应为 1');
     assert.ok(
       links.filter((link) => link.is_primary === 0).every((link) => link.weight === 0.4),
       '次要关联权重应为 0.4，不能冒充主考点',
     );
+    // 语法点只做次要关联，不抢主证据
+    const grammarLinks = links.filter((link) => link.kind === 'grammar');
+    assert.ok(grammarLinks.length > 0, '没有任何日语题挂到语法点');
+    assert.ok(grammarLinks.every((link) => link.is_primary === 0), '语法点不能越过题型作主考点');
 
     // 抽检：解析标注「計算」的题必须挂到该词节点。
     // 这道题只存在于历史导入数据里，空库模式（内置题池）没有，故只在 --from-real 下断言。
@@ -632,11 +660,12 @@ try {
       assert.ok(example.n > 0, '解析标注的考点词未挂到对应词汇节点');
     }
 
-    ok('日语题按词形挂接词汇节点：解析考点作主证据，全文词只作次要关联', {
+    ok('日语题：词汇题按词形、非词汇题按题型挂主考点，语法点做次要关联', {
       题数: jaPool.questions,
       已挂接: jaPool.tagged,
-      关联数: links.length,
-      主考点: primaries.length,
+      词汇主考点: primaryVocabQuestions,
+      题型主考点: primaryTypeQuestions,
+      语法关联: grammarLinks.length,
     });
   }
 
@@ -738,6 +767,149 @@ try {
       已挂接: koPool.tagged,
       题型主考点: primaryTypes,
     });
+  }
+
+  // ---- 2g. 日语题型骨架：非词汇题的主证据；vocab 分项刻意不设 matcher ----
+  const JA_FULL = treeFor('ja')!;
+  {
+    const typeCodes = new Set(
+      JA_TREE.nodes.filter((node) => node.kind === 'question_type').map((node) => node.code),
+    );
+    assert.equal(JA_TREE.nodes.length, 20, '日语骨架应为 1 考试 + 5 技能 + 14 题型');
+    assert.equal(typeCodes.size, 14, '日语题型节点数不对');
+    assert.equal(JA_TREE.matchers.length, 14, '每个非词汇题型都应有一条匹配规则');
+    assert.ok(
+      JA_TREE.matchers.every((matcher) => matcher.sectionKey !== 'vocab'),
+      'vocab 分项不能有 matcher，否则会抢走词汇主考点',
+    );
+    const skeleton = count(
+      "SELECT COUNT(*) AS n FROM knowledge_points WHERE language='ja' AND kind IN ('exam','skill','question_type')",
+    );
+    assert.equal(skeleton, JA_TREE.nodes.length, '日语骨架节点没有完整落库');
+    assert.equal(count("SELECT COUNT(*) AS n FROM knowledge_points WHERE language='ja'"), JA_FULL.nodes.length);
+
+    // 真实题库里所有非词汇卷面标签都必须对上题型
+    const labels = db
+      .prepare(
+        `SELECT section_key, label FROM questions
+          WHERE language='ja' AND status='active' AND section_key <> 'vocab'
+          GROUP BY section_key, label`,
+      )
+      .all() as Array<{ section_key: string; label: string }>;
+    assert.ok(labels.length > 0, '日语非词汇题池为空');
+    for (const row of labels) {
+      const code = resolvePointCode('ja', { sectionKey: row.section_key, label: row.label, stem: '' });
+      assert.ok(code && typeCodes.has(code), `日语标签未匹配到题型：${row.section_key}/${row.label}`);
+    }
+    ok('日语题型骨架：非词汇题全部有题型主考点，vocab 分项保留词汇主证据', {
+      骨架节点: skeleton,
+      完整节点: JA_FULL.nodes.length,
+      卷面标签: labels.length,
+    });
+  }
+
+  // ---- 2h. 语法点挂接：日韩有解析句型标注，英语解析是中文叙述不强行匹配 ----
+  {
+    for (const language of ['ja', 'ko'] as const) {
+      const links = count(
+        `SELECT COUNT(*) AS n FROM question_knowledge qk
+           JOIN questions q ON q.id=qk.question_id
+           JOIN knowledge_points kp ON kp.id=qk.knowledge_point_id
+          WHERE q.language=? AND kp.kind='grammar' AND qk.source='seed'`,
+        language,
+      );
+      const asPrimary = count(
+        `SELECT COUNT(*) AS n FROM question_knowledge qk
+           JOIN questions q ON q.id=qk.question_id
+           JOIN knowledge_points kp ON kp.id=qk.knowledge_point_id
+          WHERE q.language=? AND kp.kind='grammar' AND qk.is_primary=1`,
+        language,
+      );
+      assert.ok(links > 0, `${language} 没有任何题目挂到语法点`);
+      assert.equal(asPrimary, 0, `${language} 语法点不能越过题型/词汇作主考点`);
+    }
+    // 具体句型抽检只在真实题库上做：内置题池题量少，未必包含这些解析标注
+    if (fromReal) {
+      for (const [fragment, code] of [
+        ['を中心に', 'ja.grammar.jp-138'],
+        ['ぐらいで', 'ja.grammar.jp-033'],
+        ['는커녕', 'ko.grammar.kr-138'],
+      ] as const) {
+        const hit = db
+          .prepare(
+            `SELECT COUNT(*) AS n FROM questions q
+               JOIN question_knowledge qk ON qk.question_id=q.id
+              WHERE q.explanation LIKE ? AND qk.knowledge_point_id=?`,
+          )
+          .get(`%${fragment}%`, code) as { n: number };
+        assert.ok(hit.n > 0, `解析标注的句型 ${fragment} 未挂到 ${code}`);
+      }
+      // 改写过解析的 3 道日语语法题：考点写法规范后应稳稳命中回补语法点
+      for (const [sourceRef, code] of [
+        ['imp-ja-2026-dfbbb792-49', 'ja.grammar.jp-215'],
+        ['imp-ja-2026-dfbbb792-50', 'ja.grammar.jp-032'],
+        ['imp-ja-2026-dfbbb792-52', 'ja.grammar.jp-216'],
+      ] as const) {
+        const hit = db
+          .prepare(
+            `SELECT COUNT(*) AS n FROM questions q
+               JOIN question_knowledge qk ON qk.question_id=q.id
+              WHERE q.source_ref=? AND qk.knowledge_point_id=?`,
+          )
+          .get(sourceRef, code) as { n: number };
+        assert.ok(hit.n > 0, `${sourceRef} 的解析考点未挂到 ${code}`);
+      }
+      // 韩语 22 题全部显式标注了考点句型，逐题都应挂到语法点
+      const koWithoutGrammar = count(
+        `SELECT COUNT(*) AS n FROM questions q
+          WHERE q.language='ko' AND NOT EXISTS (
+            SELECT 1 FROM question_knowledge qk
+              JOIN knowledge_points kp ON kp.id=qk.knowledge_point_id
+             WHERE qk.question_id=q.id AND kp.kind='grammar'
+          )`,
+      );
+      assert.equal(koWithoutGrammar, 0, `韩语还有 ${koWithoutGrammar} 道题没有语法关联`);
+      for (const [sourceRef, code] of [
+        ['ko-2024-full-5', 'ko.grammar.kr-224'],
+        ['ko-2025-full-3', 'ko.grammar.kr-222'],
+        ['ko-2026-full-8', 'ko.grammar.kr-223'],
+        ['ko-2026-full-9', 'ko.grammar.kr-225'],
+      ] as const) {
+        const hit = db
+          .prepare(
+            `SELECT COUNT(*) AS n FROM questions q
+               JOIN question_knowledge qk ON qk.question_id=q.id
+              WHERE q.source_ref=? AND qk.knowledge_point_id=?`,
+          )
+          .get(sourceRef, code) as { n: number };
+        assert.ok(hit.n > 0, `${sourceRef} 的解析考点未挂到 ${code}`);
+      }
+      // 日韩语法分项不应再有漏网的题（词汇/阅读题没有句型标注，不在此列）
+      for (const language of ['ja', 'ko'] as const) {
+        const unmatched = count(
+          `SELECT COUNT(*) AS n FROM questions q
+            WHERE q.language=? AND q.section_key='grammar'
+              AND NOT EXISTS (
+                SELECT 1 FROM question_knowledge qk
+                  JOIN knowledge_points kp ON kp.id=qk.knowledge_point_id
+                 WHERE qk.question_id=q.id AND kp.kind='grammar'
+              )`,
+          language,
+        );
+        assert.equal(unmatched, 0, `${language} 还有 ${unmatched} 道语法题没有语法关联`);
+      }
+    }
+    const grammarReport = db
+      .prepare(
+        `SELECT q.language, COUNT(*) AS n FROM question_knowledge qk
+           JOIN questions q ON q.id=qk.question_id
+           JOIN knowledge_points kp ON kp.id=qk.knowledge_point_id
+          WHERE kp.kind='grammar' GROUP BY q.language`,
+      )
+      .all() as Array<{ language: string; n: number }>;
+    ok('解析标注句型挂到语法点：只作次要关联，不抢主证据', Object.fromEntries(
+      grammarReport.map((row) => [row.language, row.n]),
+    ));
   }
 
   // ---- 3. 题池：按内容去重 + 全部对上知识点 ----
@@ -948,6 +1120,16 @@ try {
   assert.equal(koBody.language, 'ko');
   assert.equal(koBody.nodes.length, KO_FULL.nodes.length, '韩语接口节点数应等于完整知识树');
   assert.equal(koBody.stats.taggedQuestions, koBody.stats.questions, '韩语接口应报告题池 100% 已挂接');
+  const jaRes = await fetch(`${base}/knowledge/ja`);
+  assert.equal(jaRes.status, 200, `GET /knowledge/ja 返回 ${jaRes.status}`);
+  const jaBody = (await jaRes.json()) as {
+    language: string;
+    nodes: unknown[];
+    stats: { questions: number; taggedQuestions: number };
+  };
+  assert.equal(jaBody.language, 'ja');
+  assert.equal(jaBody.nodes.length, JA_FULL.nodes.length, '日语接口节点数应等于完整知识树');
+  assert.equal(jaBody.stats.taggedQuestions, jaBody.stats.questions, '日语接口应报告题池 100% 已挂接');
   ok('GET /api/knowledge/:language 可用，非法语种返回 400', {
     节点: body.nodes.length,
     按类型: kinds,
@@ -973,15 +1155,15 @@ try {
   assert.ok(enLib.body.points.every((point) => point.errorRule?.name), '英语 200 个语法点都应带出错因规则名称');
   const jaLevel = await getGrammar('ja?level=N3');
   assert.equal(jaLevel.status, 200);
-  assert.equal(jaLevel.body.points.length, 40, 'N3 档应有 40 个语法点');
+  assert.equal(jaLevel.body.points.length, 43, 'N3 档应有 43 个语法点');
   assert.equal(
     jaLevel.body.levels.reduce((sum, level) => sum + level.total, 0),
-    210,
+    221,
     '按级别筛选后，级别表上的收录量仍是全库口径',
   );
   const koQuery = await getGrammar(`ko?q=${encodeURIComponent('使动')}`);
   assert.equal(koQuery.status, 200);
-  assert.ok(koQuery.body.points.length > 0 && koQuery.body.points.length < 220, '韩语按「使动」搜索应有结果但不满库');
+  assert.ok(koQuery.body.points.length > 0 && koQuery.body.points.length < 226, '韩语按「使动」搜索应有结果但不满库');
   assert.equal((await getGrammar('en?level=ZZ')).status, 400, '不存在的级别应返回 400');
   assert.equal((await getGrammar('fr')).status, 400, '未支持的语种应返回 400');
   ok('GET /api/grammar/:language 可用：级别筛选、搜索、非法参数返回 400', {

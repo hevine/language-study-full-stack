@@ -180,6 +180,29 @@ function parse(text: string): GrammarLibrary[] {
 const text = fs.readFileSync(path.resolve(input), 'utf8');
 const libraries = parse(text);
 
+/**
+ * 题目考点回补：教研主表重导时不会冲掉这些点。
+ * 只追加续号语法点，不改主表已有编码；文件不存在时行为与以前一致。
+ */
+const SUPPLEMENT = path.resolve(process.cwd(), 'scripts/grammar-supplement.json');
+if (fs.existsSync(SUPPLEMENT)) {
+  const extra = JSON.parse(fs.readFileSync(SUPPLEMENT, 'utf8')) as Partial<
+    Record<GrammarLibrary['language'], GrammarPoint[]>
+  >;
+  for (const library of libraries) {
+    const added = extra[library.language] ?? [];
+    const refs = new Set(library.points.map((point) => point.ref));
+    const levels = new Set(library.levels.map((level) => level.id));
+    for (const point of added) {
+      if (refs.has(point.ref)) throw new Error(`补充语法点编码重复：${point.ref}`);
+      if (!levels.has(point.level)) throw new Error(`补充语法点 ${point.ref} 的级别未声明：${point.level}`);
+      refs.add(point.ref);
+      library.points.push(point);
+    }
+    if (added.length) console.log(`  · ${library.language} 追加题目考点回补 ${added.length} 条`);
+  }
+}
+
 let failed = false;
 for (const library of libraries) {
   try {

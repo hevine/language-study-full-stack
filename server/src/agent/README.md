@@ -21,22 +21,26 @@ server/src/agent/
     index.ts          # 六步回路，产出 AsyncGenerator<AgentEvent>
   tools/
     registry.ts       # defineTool / artifact 助手 / 注册表
-    builtin.ts        # 8 个工具（含 explain.video）
+    builtin.ts        # 12 个工具（含 explain.video / write.upgrade / write.keigo）
   lang/
     loader.ts         # Language Pack 加载（语言差异进数据）
-    en/ ja/           # lang.json + errors.json
+    en/ ja/ ko/       # lang.json + errors.json
   scenes/
     loader.ts         # Scene Pack 加载
     writing-exam/     # scene.json + rules.md + evals/
     sentence-parse/   # scene.json + rules.md
     reading-explain/  # scene.json + rules.md + evals/（用上 MediaPort）
+    sentence-upgrade/ # 仅日语：把对但平的句子推到更高语域（evals/ 有金标）
+    keigo-rewrite/    # 仅日语：按「谁做这个动作」判尊敬語 / 謙譲語（evals/ 有金标）
+    speaking-practice/# scene.json + rules.md（需真实音频，暂未进离线评测）
   adapters/
     inprocess.ts      # ★ 装配点：拆分时只改这里
     llm.ts            # 复用 services/llm 的号池与 JSON 修复
     storage.ts        # LearnerStore / Trace 的文件实现
     tasks.ts          # TaskPort：产物挂回 plan_days.tasks
     media.ts          # MediaPort：edge-tts 合成 + 讲解作业起/轮询
-    en.ts             # 英语分词 / 规则扫描 / 句法 / 等级
+    en.ts ja.ts ko.ts # 三语的分词 / 规则扫描 / 句法 / 等级
+    units.ts          # 语速口径分派（词 / モーラ / 音节）
   evals/harness.ts    # 离线评测（npm run check:agent）
   routes.ts           # /api/agent/*
 ```
@@ -125,7 +129,8 @@ curl -s :4399/api/agent/media/explain/<jobId>
 
 ## 加一个场景（不改 core/）
 
-1. 建 `scenes/<id>/scene.json`：`category` 必须是九垂类之一，`tools` 按顺序声明；
+1. 建 `scenes/<id>/scene.json`：`category` 必须是十一垂类之一（`types.ts` 的 `SCENE_CATEGORIES`），`tools` 按顺序声明；
+   **新类目要在 4 处同步**：`types.ts` / `adapters/tasks.ts` / `web/src/agentTypes.ts` / `web/src/components/agent/labels.ts`，漏一处的后果见 `HANDOVER-NEW-LANGUAGE-QUICKREF.md` §4.1；
 2. 写 `rules.md`（场景守则，用户可在 `~/.lingua/rules/` 覆盖）；
 3. 放 `evals/*.jsonl` 金标（**没有金标不许上线**）；
 4. `POST /api/agent/reload` 热加载。
@@ -138,7 +143,7 @@ curl -s :4399/api/agent/media/explain/<jobId>
 
 **验收线：`git diff --stat core/` 必须为空。** 不为空说明 Port 抽象没做对，回头补，别绕过。
 
-日语（M2）前置条件：kuromoji 形态素分析、助词/活用/敬语规则集、`syntax: chunk` 的 IR 填充、JLPT 不考写作（已写在 `lang/ja/lang.json` 的 `unsupported`）。
+日语（M2）已落地：kuromoji 形态素、助词/活用/敬语规则集、`syntax: chunk`。**JLPT 不考写作**，所以写作场景在日语下不派单（`lang/ja/lang.json` 的 `unsupported.writing`），同一批需求由 `sentence-upgrade` 与 `keigo-rewrite` 两个类目接住 —— 拒绝必须配出口，否则用户拿到的只是一句「不行」。
 
 ## 关键实现约定（改代码前先读）
 
@@ -181,7 +186,7 @@ curl -s :4399/api/agent/media/explain/<jobId>
 
 8. ~~**韩语只有语言包，没有能力实现**~~ ✅ 已补（`adapters/ko.ts` + `lang/ko/`）：
    어절 切分（空格即词边界）+ 조사 剥离 + 语尾分类 + 11 类错因 + 音节节奏（音高语调）+ TOPIK 六档刻度，
-   `deps.language('ko')` 已返回能力集，四个场景 `ready=true`，写作用例 `w-005` 已进离线评测。
+   `deps.language('ko')` 已返回能力集，六个场景 `ready=true`，写作用例 `w-005` 已进离线评测。
    **刻意不做**（写在 `ko.ts` 头部）：词干内部音变不还原（갑니다 的词干记作「갑」）、
    词性只到「体言/用言/修饰语」、无词级发音定位（`wordLevel: []`）。
    **已知边界**：① 不规则活用（ㅂ/ㄷ/ㅅ/ㄹ/르）还原不了，`도와요 / 추워요 / 몰라요` 会判成「名词」；

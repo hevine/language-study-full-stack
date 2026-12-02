@@ -16,10 +16,12 @@
       "speaking",
       "exam",
       "translation",
-      "peripheral"
+      "peripheral",
+      "upgrade",
+      "honorific"
     ],
     "unsupported": {
-      "writing": "JLPT 不考写作。要不要试试「句子升格」或「敬语改写」？"
+      "writing": "JLPT 不考写作，日语没有评分标准可对。改用「句子升格」（把对但平的句子推到更高语域）或「敬语改写」（按谁做这个动作判尊敬語/謙譲語）。"
     }
   }
 }

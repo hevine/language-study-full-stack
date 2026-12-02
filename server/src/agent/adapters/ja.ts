@@ -32,6 +32,7 @@ import type {
   PhonologyPort,
   SyntaxPort,
   TokenizerPort,
+  RewriteGuidance,
 } from '../ports';
 import type { LangToken, SyntaxNode } from '../types';
 
@@ -790,6 +791,33 @@ const KANGO_WITH_GO = new Set([
   '協力', '理解', '了承', '挨拶', '招待', '注意', '心配', '安心', '議論', '検収',
 ]);
 
+/** 自己这一方：谦让语只能用于这些人做的动作（家人、本公司也算自己一方） */
+const SELF_WORDS = new Set([
+  '私', '僕', '俺', '自分', '私たち', '僕たち', '俺たち', '父', '母', '兄', '姉', '弟', '妹',
+  '弊社', '当社', 'うち', '我々',
+]);
+
+/**
+ * いただく → くださる 的形态对应。
+ *
+ * 不能靠「删字替换」：くださる 是特殊五段，いただきます → くださいます（不是 くださきます）。
+ * 长形先匹配，否则「いただきました」会被「いただきます」的规则咬掉一半。
+ */
+const KUDASARU_FIX: Array<[RegExp, string]> = [
+  [/いただきました/, 'くださいました'],
+  [/いただきます/, 'くださいます'],
+  [/いただいて/, 'くださって'],
+  [/いただいた/, 'くださった'],
+  [/いただく/, 'くださる'],
+];
+
+function toKudasaru(span: string): string {
+  for (const [pattern, replacement] of KUDASARU_FIX) {
+    if (pattern.test(span)) return span.replace(pattern, replacement);
+  }
+  return `${span}（改用「くださる」形）`;
+}
+
 /** 中日同形异义：写进「对照」，不做「错误」判定（用对用错要看语境） */
 const HOMOGRAPH_NOTE: Record<string, string> = {
   勉強: '日语「勉強」是「学习」；中文的「勉强」日语说「無理に」。',
@@ -1056,6 +1084,62 @@ export function scanJapanese(tokens: JaToken[], text: string): JaRuleError[] {
             suggestion: `ご${next.surface}${verb.surface}`,
             severity: 'must-fix',
           });
+        }
+      }
+
+      /**
+       * ---- 敬语：「部長が説明していただきました」——对方做动作却用谦让语 ----
+       *
+       * 判定轴是「が 标记的施事是谁」，不是「句子里有没有 いただく」：
+       * - 命中：「部長が説明していただきました」「先生がご説明いただきました」（方向反了，应作 くださる）
+       * - 不算：「私は部長に説明していただきました」（に 标记给与者，自己一方受益，正确）
+       * - 不算：「山田さんが賞をいただきました」（を いただく 是「领受」，不是「请对方做」）
+       *
+       * 窗口里出现「に」就跳过：宁可漏报也不误报 —— 规则引擎的 bug 全是误报，不是漏报。
+       */
+      if (token.pos === '助詞' && token.surface === 'が' && next) {
+        const actor = sentence[i - 1];
+        const isOther = Boolean(
+          actor && PERSON_NOUNS.has(actor.surface) && !SELF_WORDS.has(actor.surface),
+        );
+        if (isOther) {
+          const limit = Math.min(sentence.length, i + 9);
+          let target = -1;
+          let hasNiAgent = false;
+          for (let j = i + 1; j < limit; j += 1) {
+            const item = sentence[j];
+            if (item.pos === '助詞' && item.surface === 'に') hasNiAgent = true;
+            if (item.basic === 'いただく' || /^いただ/.test(item.surface)) {
+              target = j;
+              break;
+            }
+          }
+          if (target > 0 && !hasNiAgent) {
+            const prev = sentence[target - 1];
+            const prevPrev = target >= 2 ? sentence[target - 2] : null;
+            const teForm = prev?.surface === 'て' || prev?.surface === 'で';
+            const kangoForm = prev?.pos === '名詞' && Boolean(prevPrev && /^(お|ご)$/.test(prevPrev.surface));
+            if (teForm || kangoForm) {
+              // 引用要带上后面的助动词，否则「いただき」这种ます形词干进不了「くださる」的替换表，
+              // 学生看到的「原文片段」也断在半截（部長が説明していただき ← 读者以为句子没说完）
+              let end = target;
+              while (end + 1 < sentence.length && sentence[end + 1].pos === '助動詞' && end - target < 3) {
+                end += 1;
+              }
+              const span = sentence
+                .slice(i - 1, end + 1)
+                .map((item) => item.surface)
+                .join('');
+              push(out, {
+                ruleId: 'keigo',
+                quote: span,
+                problem:
+                  '对方做的动作用了谦让语「いただく」—— 方向反了：谦让语只能说自己这一方做的动作，对方的动作要用尊敬语「くださる」',
+                suggestion: toKudasaru(span),
+                severity: 'must-fix',
+              });
+            }
+          }
         }
       }
     }
@@ -1374,5 +1458,44 @@ export const jaPhonology: PhonologyPort = {
         ...(measurement.closures ? { closures: measurement.closures } : {}),
       },
     };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// 改写判据（日语）：升格看语域两级，敬语看内外与尊谦两组方向
+// ---------------------------------------------------------------------------
+export const jaRewrite: Partial<Record<'upgrade' | 'keigo', RewriteGuidance>> = {
+  upgrade: {
+    label: '句子升格',
+    goal:
+      '把这段话升格到比学生当前水平高一档的语域（口语→丁寧体→书面体，或直述→委婉），' +
+      '逐处给出「改前 / 改后 / 为什么」，最后给一版整句改写。',
+    rules: [
+      '判据是「语域换对了没有」，不是「词更难了没有」：',
+      '- 丁寧体 → 书面体：て形并列换连用中止、口语词换书面词、必要时名词化；',
+      '- 直述 → 委婉：〜と思う → 〜のではないか／〜ように思われます（只改形式，不改判断强度）；',
+      '- 常体 → 丁寧体：だ・である → です・ます。',
+      '禁止：堆生僻词、把句子拉长到原文 1.5 倍以上、把「我觉得」改成「一定」。',
+      '原句本身有语法错误时按错误处理（must-fix，ruleId 从白名单选），同一处不要既报错又报升格。',
+      '只做语言层面的升格：不改观点、不改段落顺序、不改人称。',
+      '解析（reason）用中文写；日语术语保留原文（尊敬語 / 謙譲語）。界面是中文的。',
+    ].join('\n'),
+    writeSummary: '把这一句的升格挂到今日任务，进复习队列',
+  },
+  keigo: {
+    label: '敬语改写',
+    goal:
+      '把这段话改写成对上司 / 客户可用的敬语，逐处指出「谁做这个动作」，' +
+      '并标出该用尊敬語、謙譲語还是丁寧語，最后给一版整句改写。',
+    rules: [
+      '判定顺序不能乱：先看谁做这个动作（对方→尊敬語，自己一方→謙譲語），再看对方是谁，最后看这个词是不是已经敬语。',
+      '常见敬语（不得再加 られる／お〜になる）：おっしゃる・いらっしゃる・ご覧になる・召し上がる・なさる・ご存じだ。',
+      '汉语词用 ご、和语用 お；外来语不加 お。',
+      '「〜させていただきます」不是万能：能说「いたします」就不绕，一段里最多一次。',
+      '社内 vs 社外：对客户提自己上司说「課長の田中が申しました」，不用「おっしゃいました」。',
+      '原句已是正确敬语时不要硬改：可以给「更简的敬语」并说明为什么更自然，但要标 severity: style。',
+      '解析（reason）用中文写；日语术语保留原文。界面是中文的。',
+    ].join('\n'),
+    writeSummary: '把改后的敬语记进复习队列（下次换你说一遍）',
   },
 };

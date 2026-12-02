@@ -11,6 +11,8 @@ export const TOOL_LABEL: Record<string, string> = {
   'exam.rubric': '取考试评分标准',
   'gra.rules': '规则引擎扫描',
   'write.diff_review': '逐条批改（模型）',
+  'write.upgrade': '逐句升格（模型）',
+  'write.keigo': '敬语改写（模型）',
   'profile.patch': '沉淀错因',
   'gra.parse': '句法拆解（模型）',
   'gra.contrast': '母语迁移对照',
@@ -23,8 +25,10 @@ export const TOOL_LABEL: Record<string, string> = {
 export const TOOL_HINT: Record<string, string> = {
   'profile.read': '看你的等级、目标与高频错因，决定讲多深',
   'exam.rubric': '按该考试的官方维度与权重评分，不用通用标准',
-  'gra.rules': '确定性规则先扫一遍：冠词、时态、主谓一致这类可判定的错',
+  'gra.rules': '确定性规则先扫一遍：冠词 / 助词、时态 / 活用、敬语方向这类可判定的错',
   'write.diff_review': '模型逐条给修改建议与错因，再与规则结果交叉校验',
+  'write.upgrade': '把句子换到更高一档的语域，逐处说明换了什么、为什么',
+  'write.keigo': '按「谁做这个动作」判尊敬語 / 謙譲語，改完标出适合的场合',
   'profile.patch': '把本次命中的错因记进候选库，之后会回来复诊',
   'gra.parse': '拆主干与修饰，逐层标出成分',
   'gra.contrast': '对照中文母语习惯，指出哪些地方容易迁移错',
@@ -43,6 +47,8 @@ export const CATEGORY_LABEL: Record<AgentSceneCategory, string> = {
   exam: '考证',
   translation: '翻译',
   peripheral: '外语周边',
+  upgrade: '句子升格',
+  honorific: '敬语改写',
 };
 
 export const ROLE_LABEL: Record<SyntaxRole, string> = {
