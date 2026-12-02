@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import {
   LLM_PROVIDERS,
@@ -9,6 +9,8 @@ import {
 import { env } from '../config/env';
 import { currentUserId } from '../auth/requestScope';
 import { asyncHandler, parseBody } from '../lib/http';
+import { upstreamBaseUrl } from '../lib/upstreamUrl';
+import { requireRole } from '../middleware/auth';
 import { ConfigError, NotFoundError, UpstreamError } from '../lib/errors';
 import { masterKeyPath, masterKeySource, redactSecret, tightenPermissions } from '../lib/secret';
 import { ensureProfile, getSetting, setSetting, updateProfile } from '../repositories/misc';
@@ -42,6 +44,25 @@ import {
 } from '../services/asrPool';
 
 export const settingsRouter = Router();
+
+/**
+ * 写操作角色门禁 —— 整体评审 H-1 的修复（决策记录见 DECISIONS.md D-003）。
+ *
+ * Key 池与线路配置是系统级共享资源（见 services/keyPool.ts 头注释）：
+ *   · AUTH_REQUIRED=true（多用户）：POST/PUT/PATCH/DELETE 一律要求 admin，
+ *     放在 router 级而不是逐个路由挂，是为了让「将来新增的写端点」默认被拦（fail-closed）；
+ *   · AUTH_REQUIRED=false（单机游客，默认）：保持本机直用习惯，不做角色拦截。
+ * 读接口（GET）与用户自身资料（PUT /profile）不受影响；多用户形态下的「必须登录」
+ * 由 routes/index.ts 在业务路由前挂的 enforceAuth 统一兜底。
+ */
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const settingsWriteGuard: RequestHandler = (req, res, next) => {
+  if (!env.auth.required || !WRITE_METHODS.has(req.method) || req.path === '/profile') {
+    return next();
+  }
+  requireRole('admin')(req, res, next);
+};
+settingsRouter.use(settingsWriteGuard);
 
 /** 前端下拉用的服务商预设（含免费额度说明与申请入口） */
 function providerPayload(provider: LlmProvider) {
@@ -106,7 +127,7 @@ settingsRouter.put(
   '/settings/asr',
   asyncHandler(async (req, res) => {
     const body = parseBody(
-      z.object({ baseUrl: z.string().max(300), model: z.string().max(120), apiKey: z.string().max(400).optional() }),
+      z.object({ baseUrl: upstreamBaseUrl, model: z.string().max(120), apiKey: z.string().max(400).optional() }),
       req.body,
     );
     const asr = saveAsrSettings({ baseUrl: body.baseUrl, model: body.model, apiKey: body.apiKey });
@@ -134,7 +155,7 @@ settingsRouter.post(
 
 const AsrKeyInput = z.object({
   label: z.string().max(60).optional(),
-  baseUrl: z.string().max(300),
+  baseUrl: upstreamBaseUrl,
   model: z.string().max(120),
   apiKey: z.string().max(400),
   persist: z.boolean().optional(),
@@ -160,7 +181,7 @@ settingsRouter.post(
 
 const AsrKeyPatch = z.object({
   label: z.string().max(60).optional(),
-  baseUrl: z.string().max(300).optional(),
+  baseUrl: upstreamBaseUrl.optional(),
   model: z.string().max(120).optional(),
   apiKey: z.string().max(400).optional(),
   persist: z.boolean().optional(),
@@ -225,7 +246,7 @@ settingsRouter.post(
   '/settings/asr/test',
   asyncHandler(async (req, res) => {
     const body = parseBody(
-      z.object({ keyId: z.string().max(60).optional(), baseUrl: z.string().max(300).optional(),
+      z.object({ keyId: z.string().max(60).optional(), baseUrl: upstreamBaseUrl.optional(),
         model: z.string().max(120).optional(), apiKey: z.string().max(400).optional() }),
       req.body,
     );
@@ -251,7 +272,7 @@ settingsRouter.post(
 );
 
 const SettingsInput = z.object({
-  baseUrl: z.string().max(300).optional(),
+  baseUrl: upstreamBaseUrl.optional(),
   model: z.string().max(120).optional(),
   apiKey: z.string().max(400).optional(),
   providerId: z.string().max(40).optional(),
@@ -293,7 +314,7 @@ settingsRouter.put(
 const KeyInput = z.object({
   providerId: z.string().max(40).optional(),
   label: z.string().max(60).optional(),
-  baseUrl: z.string().max(300),
+  baseUrl: upstreamBaseUrl,
   model: z.string().max(120),
   apiKey: z.string().max(400),
   persist: z.boolean().optional(),
@@ -323,7 +344,7 @@ settingsRouter.post(
 const KeyPatch = z.object({
   providerId: z.string().max(40).optional(),
   label: z.string().max(60).optional(),
-  baseUrl: z.string().max(300).optional(),
+  baseUrl: upstreamBaseUrl.optional(),
   model: z.string().max(120).optional(),
   apiKey: z.string().max(400).optional(),
   persist: z.boolean().optional(),
@@ -404,7 +425,7 @@ function configFromKey(id: string, overrides: { model?: string; baseUrl?: string
 
 const TestInput = z.object({
   keyId: z.string().max(60).optional(),
-  baseUrl: z.string().max(300).optional(),
+  baseUrl: upstreamBaseUrl.optional(),
   model: z.string().max(120).optional(),
   apiKey: z.string().max(400).optional(),
   providerId: z.string().max(40).optional(),
@@ -464,7 +485,7 @@ settingsRouter.post(
 
 const ModelsInput = z.object({
   keyId: z.string().max(60).optional(),
-  baseUrl: z.string().max(300).optional(),
+  baseUrl: upstreamBaseUrl.optional(),
   apiKey: z.string().max(400).optional(),
   providerId: z.string().max(40).optional(),
 });
