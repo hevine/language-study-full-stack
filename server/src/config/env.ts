@@ -34,8 +34,17 @@ const schema = z.object({
   ASR_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
 
   // ---- 用户与鉴权 ----
-  /** true 时除白名单外所有 /api 端点都要有效令牌；默认 false，保留本机游客使用习惯 */
-  AUTH_REQUIRED: bool('false'),
+  /**
+   * true：除白名单外所有 /api 端点都要有效令牌；
+   * false（默认）：保留本机游客使用习惯；
+   * auto（评审 M-1）：跟随监听面——绑定非回环地址时按 true 处理，回环时按 false，
+   * 让「手机/同事也能看」与「不向局域网裸奔」同时成立。
+   * 兼容 '1'/'0' 写法。
+   */
+  AUTH_REQUIRED: z.preprocess(
+    (value) => (value === '1' ? 'true' : value === '0' ? 'false' : value),
+    z.enum(['true', 'false', 'auto']).default('false'),
+  ),
   AUTH_ACCESS_TTL_SEC: z.coerce.number().int().min(60).max(3600).default(900),
   AUTH_REFRESH_TTL_SEC: z.coerce.number().int().min(3600).max(31_536_000).default(2_592_000),
   /** 不填则自动生成在 .data/.authkey（600）。生产建议显式设置，换机器不用带文件 */
@@ -99,6 +108,14 @@ try {
 const trimUrl = (value?: string) => (value ? value.replace(/\/+$/, '') : '');
 
 const loopback = raw.HOST === '0.0.0.0' || raw.HOST === '::' ? '127.0.0.1' : raw.HOST;
+
+/** 通配地址（0.0.0.0/::）与局域网 IP 都视为「对外暴露」；只有回环算本机私有 */
+const hostLoopback = ['127.0.0.1', 'localhost', '::1'].includes(raw.HOST.toLowerCase());
+const hostExposed = !hostLoopback;
+/** 解析后的强制登录开关：auto 跟随监听面（评审 M-1 的联动防御） */
+const authRequired =
+  raw.AUTH_REQUIRED === 'true' || (raw.AUTH_REQUIRED === 'auto' && hostExposed);
+
 const publicBaseUrl = trimUrl(raw.AUTH_PUBLIC_BASE_URL) || `http://${loopback}:${raw.PORT}`;
 const cookieSecure = raw.AUTH_COOKIE_SECURE
   ? raw.AUTH_COOKIE_SECURE === 'true' || raw.AUTH_COOKIE_SECURE === '1'
@@ -132,7 +149,10 @@ export const env = {
     timeoutMs: raw.ASR_TIMEOUT_MS,
   },
   auth: {
-    required: raw.AUTH_REQUIRED,
+    /** 解析后的生效值（auto 已按监听面归约为 true/false），业务侧只看这个 */
+    required: authRequired,
+    /** .env 里的原始配置（true/false/auto），启动日志据此提示自动强制 */
+    requiredSetting: raw.AUTH_REQUIRED,
     accessTtlSec: raw.AUTH_ACCESS_TTL_SEC,
     refreshTtlSec: raw.AUTH_REFRESH_TTL_SEC,
     jwtSecret: loadOrCreateSecret(raw.AUTH_JWT_SECRET, path.join(dataDir, '.authkey')),

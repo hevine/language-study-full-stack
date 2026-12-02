@@ -38,9 +38,26 @@ function bootstrap(): void {
       pool: `${status.pool.ready}/${status.pool.total} 条线路可用`,
     });
     if (env.host !== '127.0.0.1' && env.host !== 'localhost' && env.host !== '::1') {
-      logger.warn('服务监听在非回环地址：同网络的其他设备也能调用你的模型额度，请确认这是你要的', {
-        host: env.host,
-      });
+      // 评审 M-1：对外监听时按 AUTH_REQUIRED 三态给出明确交代，别让人裸奔而不自知
+      if (env.auth.requiredSetting === 'auto') {
+        logger.info('AUTH_REQUIRED=auto：检测到非回环监听，已自动强制登录', { host: env.host });
+      }
+      if (!env.auth.required) {
+        logger.error(
+          [
+            '安全风险：服务监听在非回环地址，但 AUTH_REQUIRED=false ——',
+            '局域网内任何人都能以「游客(local)」身份读写你的全部备考数据，',
+            '并通过设置页消耗/管理你的模型 Key 池。',
+            '建议在 .env 设 AUTH_REQUIRED=auto（对外监听自动强制登录）或 true；',
+            '如确要开放，请自行确认风险。',
+          ].join('\n'),
+          { host: env.host },
+        );
+      } else {
+        logger.warn('服务监听在非回环地址：同网络的其他设备也能调用你的模型额度，请确认这是你要的', {
+          host: env.host,
+        });
+      }
     }
     // 号池里排了本地兜底线路就先把它拉起来预热，别等真正要用时才冷启动
     warmLocalAsr();
