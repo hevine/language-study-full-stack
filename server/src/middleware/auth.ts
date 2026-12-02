@@ -9,7 +9,9 @@ import { REFRESH_COOKIE, type AuthRole } from '../auth/constants';
 import {
   bindCurrentUser,
   currentAuthUser,
+  isCurrentTokenInvalid,
   isAuthenticated,
+  markCurrentTokenInvalid,
 } from '../auth/requestScope';
 import { resolveAccessToken, type RequestMeta } from '../services/auth';
 
@@ -87,12 +89,29 @@ export const optionalAuthenticate: RequestHandler = (req, res, next) => {
     next();
   } catch (err) {
     // 无效令牌一律降级为游客：登录页即使带着过期令牌，也必须能拿到 /auth/config。
-    // 业务接口的「必须登录」由 enforceAuth 兜底，受保护端点由 requireAuth 自己校验。
+    // 但要留下「令牌已被拒」的痕迹（评审 M-3）：
+    //   · 响应头 X-Auth-Degraded 让前端/排查能发现身份其实是游客
+    //   · 作用域标记 + rejectDegradedWrites 让业务写操作 401，而不是静默写进 local 名下
+    markCurrentTokenInvalid();
+    res.setHeader('X-Auth-Degraded', 'invalid-token');
     req.log?.warn('invalid access token, falling back to guest', {
       message: (err as Error).message,
     });
     next();
   }
+};
+
+/**
+ * 评审 M-3：带着无效/过期令牌的业务写操作直接 401（TOKEN_INVALID），
+ * 阻止「以为登录了，数据却写进游客(local)名下」的静默串号。
+ * 前端 api.ts 收到 401 会先 refreshSilently 再重试，正常场景用户无感。
+ * 只拦业务路由：挂载点在 authRouter 之后，login/refresh/logout 不受影响；
+ * GET 继续放行（保持降级游客的只读浏览能力）。
+ */
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+export const rejectDegradedWrites: RequestHandler = (req, _res, next) => {
+  if (!WRITE_METHODS.has(req.method) || !isCurrentTokenInvalid()) return next();
+  next(new UnauthorizedError('登录状态已失效，请刷新页面或重新登录', 'TOKEN_INVALID'));
 };
 
 /** 路由级：要求有效登录；配合 optionalAuthenticate 时几乎零额外开销 */

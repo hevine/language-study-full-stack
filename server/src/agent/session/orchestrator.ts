@@ -8,6 +8,7 @@
  * 不同 session 可并发。
  */
 import { randomUUID } from 'node:crypto';
+import { NotFoundError } from '../../lib/errors';
 import { logger } from '../../lib/logger';
 import type { AgentRuntime } from '../core';
 import { runAgent, type AgentEvent } from '../core';
@@ -17,6 +18,22 @@ import type { SessionEvent, SessionState, SessionTask } from './types';
 
 const sessions = new Map<string, SessionState>();
 
+/**
+ * 会话是纯内存对象：无活动 2 小时即清掉（评审 M-2）。
+ * 之前只增不减，长驻进程会被废弃会话慢慢吃光内存。
+ * 滑动过期：enqueue / run / getSession 都刷新 lastActiveAt，正在用的会话不会被清。
+ */
+const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
+
+function sweepExpiredSessions(): void {
+  const now = Date.now();
+  for (const [id, state] of sessions) {
+    if (now - state.lastActiveAt > SESSION_TTL_MS) sessions.delete(id);
+  }
+}
+const sessionSweeper = setInterval(sweepExpiredSessions, 10 * 60 * 1000);
+sessionSweeper.unref();
+
 function newTaskId(): string {
   return `task_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -25,6 +42,7 @@ export class SessionOrchestrator {
   constructor(private runtime: AgentRuntime) {}
 
   createSession(userId: string, lang: LangCode): string {
+    sweepExpiredSessions();
     const sessionId = `sess_${randomUUID().slice(0, 12)}`;
     const state: SessionState = {
       sessionId,
@@ -33,14 +51,27 @@ export class SessionOrchestrator {
       tasks: [],
       sharedBag: {},
       startedAt: new Date().toISOString(),
+      lastActiveAt: Date.now(),
     };
     sessions.set(sessionId, state);
     logger.info('session created', { sessionId, userId, lang });
     return sessionId;
   }
 
+  /**
+   * 归属校验（评审 M-2）：session 只对创建它的用户可见。
+   * 不存在的与别人的统一按「不存在」返回，避免暴露会话是否存在。
+   */
+  private requireOwned(sessionId: string, userId: string): SessionState {
+    sweepExpiredSessions();
+    const state = sessions.get(sessionId);
+    if (!state || state.userId !== userId) throw new NotFoundError('会话不存在或已过期');
+    state.lastActiveAt = Date.now();
+    return state;
+  }
+
   /** 将输入加入队列；routeMulti 可能产生多个 task */
-  enqueue(sessionId: string, input: {
+  enqueue(userId: string, sessionId: string, input: {
     query?: string;
     text?: string;
     mode?: 'ask' | 'craft' | 'coach';
@@ -50,8 +81,7 @@ export class SessionOrchestrator {
     helpLevel?: string;
     audioRef?: string;
   }): string[] {
-    const state = sessions.get(sessionId);
-    if (!state) throw new Error(`session ${sessionId} 不存在`);
+    const state = this.requireOwned(sessionId, userId);
 
     const mode = input.mode ?? 'craft';
 
@@ -143,12 +173,14 @@ export class SessionOrchestrator {
   }
 
   /** 按队列顺序执行所有 queued task */
-  async *run(sessionId: string): AsyncGenerator<SessionEvent> {
+  async *run(userId: string, sessionId: string): AsyncGenerator<SessionEvent> {
+    // SSE 路由已发出响应头，这里沿用「yield 错误事件」而不是抛错，保证流式契约不破坏
     const state = sessions.get(sessionId);
-    if (!state) {
-      yield { type: 'error', message: `session ${sessionId} 不存在` };
+    if (!state || state.userId !== userId) {
+      yield { type: 'error', message: '会话不存在或已过期' };
       return;
     }
+    state.lastActiveAt = Date.now();
 
     for (const task of state.tasks) {
       if (task.status !== 'queued') continue;
@@ -190,13 +222,18 @@ export class SessionOrchestrator {
     yield { type: 'session-done', sessionId };
   }
 
-  getTask(sessionId: string, taskId: string): SessionTask | undefined {
+  getTask(userId: string, sessionId: string, taskId: string): SessionTask | undefined {
     const state = sessions.get(sessionId);
-    return state?.tasks.find((t) => t.id === taskId);
+    if (!state || state.userId !== userId) return undefined;
+    return state.tasks.find((t) => t.id === taskId);
   }
 
-  getSession(sessionId: string): SessionState | undefined {
-    return sessions.get(sessionId);
+  /** 无匹配或别人的会话一律返回 undefined（路由层据此 404），不泄露存在性 */
+  getSession(userId: string, sessionId: string): SessionState | undefined {
+    const state = sessions.get(sessionId);
+    if (!state || state.userId !== userId) return undefined;
+    state.lastActiveAt = Date.now();
+    return state;
   }
 
   private mapEvent(taskId: string, event: AgentEvent): SessionEvent | null {

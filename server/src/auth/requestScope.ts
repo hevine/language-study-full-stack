@@ -17,6 +17,8 @@ export interface RequestScope {
   user: AuthUser | null;
   /** true 表示这次请求带了有效令牌；用于区分「游客」与「令牌失效」 */
   authenticated: boolean;
+  /** 请求带了令牌但被拒（过期/伪造）：降级游客的同时打上标记，写操作据此 401（评审 M-3） */
+  invalidToken?: boolean;
   requestId: string;
 }
 
@@ -49,6 +51,16 @@ export function currentAuthUser(): AuthUser | null {
 
 export function isAuthenticated(): boolean {
   return scope()?.authenticated ?? false;
+}
+
+/** 鉴权中间件发现令牌无效时打标记（评审 M-3）：请求继续按游客放行，但写操作会被拦 */
+export function markCurrentTokenInvalid(): void {
+  const active = scope();
+  if (active) active.invalidToken = true;
+}
+
+export function isCurrentTokenInvalid(): boolean {
+  return scope()?.invalidToken ?? false;
 }
 
 /** 鉴权中间件在验完令牌后调用，一次性写入作用域 */

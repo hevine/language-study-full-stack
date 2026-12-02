@@ -69,7 +69,7 @@ agentRouter.post(
   '/agent/sessions/:id/enqueue',
   asyncHandler(async (req, res) => {
     const input = parseBody(EnqueueSchema, req.body ?? {});
-    const taskIds = getOrchestrator().enqueue(req.params.id, input);
+    const taskIds = getOrchestrator().enqueue(currentUserId(), req.params.id, input);
     res.json({ taskIds });
   }),
 );
@@ -77,7 +77,7 @@ agentRouter.post(
 agentRouter.get(
   '/agent/sessions/:id',
   asyncHandler(async (req, res) => {
-    const state = getOrchestrator().getSession(req.params.id);
+    const state = getOrchestrator().getSession(currentUserId(), req.params.id);
     if (!state) throw new NotFoundError('session 不存在');
     res.json({
       tasks: state.tasks.map((t) => ({ id: t.id, sceneId: t.sceneId, status: t.status })),
@@ -99,7 +99,7 @@ agentRouter.post(
     };
 
     try {
-      for await (const event of getOrchestrator().run(req.params.id)) {
+      for await (const event of getOrchestrator().run(currentUserId(), req.params.id)) {
         send(event);
       }
     } catch (err) {

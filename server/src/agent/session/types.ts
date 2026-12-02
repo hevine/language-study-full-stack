@@ -18,6 +18,8 @@ export interface SessionState {
   tasks: SessionTask[];
   sharedBag: Bag;
   startedAt: string;
+  /** 滑动 TTL 基准：enqueue / run / getSession 都会刷新（评审 M-2，防内存只增不减） */
+  lastActiveAt: number;
 }
 
 export type SessionEvent =

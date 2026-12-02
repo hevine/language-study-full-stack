@@ -12,6 +12,8 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { LOCAL_USER_ID } from '../auth/constants';
+import { currentUserId } from '../auth/requestScope';
 import { env } from '../config/env';
 import type { Language } from '../domain/language';
 import type { ProsodyMeasurement } from '../domain/speech';
@@ -33,6 +35,8 @@ export const AUDIO_SOURCE_LABEL: Record<AgentAudioSource, string> = {
 
 export interface AgentAudioMeta {
   audioId: string;
+  /** 归属用户（评审 M-2）；历史录音没有该字段，按 local 游客数据处理 */
+  userId?: string;
   /** 原始文件名，给界面显示 */
   name: string;
   ext: string;
@@ -150,6 +154,7 @@ export function saveAgentAudio(
 
   const meta: AgentAudioMeta = {
     audioId,
+    userId: currentUserId(),
     name: (input.name ?? `recording.${ext}`).slice(0, 160),
     ext,
     bytes: buffer.length,
@@ -167,11 +172,24 @@ export function saveAgentAudio(
   return meta;
 }
 
-export function readAgentAudioMeta(audioId: string): AgentAudioMeta | null {
+/**
+ * 归属判定（评审 M-2）：没有 userId 的历史录音视为 local 游客所有——
+ * 与「无作用域回落 local」的历史行为一致，旧数据不需要迁移。
+ */
+function ownedBy(meta: AgentAudioMeta, userId: string): boolean {
+  return (meta.userId ?? LOCAL_USER_ID) === userId;
+}
+
+export function readAgentAudioMeta(
+  audioId: string,
+  /** 缺省取当前请求作用域用户；无作用域（脚本 / Electron）回落 local */
+  userId: string = currentUserId(),
+): AgentAudioMeta | null {
   if (!AUDIO_ID_RE.test(audioId)) return null;
   try {
     const raw = fs.readFileSync(metaPath(audioId), 'utf8');
     const meta = JSON.parse(raw) as AgentAudioMeta;
+    if (!ownedBy(meta, userId)) return null;
     // 元信息在、字节不在（清理过磁盘）时也当不存在，别给一个放不出声的地址
     if (!fs.existsSync(fileOf(audioId, meta.ext))) return null;
     return meta;

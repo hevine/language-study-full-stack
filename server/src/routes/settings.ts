@@ -57,6 +57,10 @@ export const settingsRouter = Router();
  */
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const settingsWriteGuard: RequestHandler = (req, res, next) => {
+  // 业务路由都是自前缀式（'/settings/...'）挂到 /api 根：router 级 use 会看到
+  // 其他路由（/agent、/plans...）的请求，必须先按路径收窄，否则会越权拦人
+  //（2026-12-02 M-2 验证时发现该回归：学生 POST /agent/* 被误 403）。
+  if (!req.path.startsWith('/settings')) return next();
   if (!env.auth.required || !WRITE_METHODS.has(req.method) || req.path === '/profile') {
     return next();
   }

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { env } from '../config/env';
 import { agentRouter } from '../agent/routes';
 import { loopRouter } from '../loop/routes';
-import { enforceAuth, optionalAuthenticate } from '../middleware/auth';
+import { enforceAuth, optionalAuthenticate, rejectDegradedWrites } from '../middleware/auth';
 import { authRouter } from './auth';
 import { aiRouter } from './ai';
 import { asrRouter } from './asr';
@@ -33,6 +33,8 @@ export const apiRouter = Router();
 apiRouter.use(healthRouter);
 apiRouter.use(optionalAuthenticate);
 apiRouter.use(authRouter);
+// 带无效令牌的业务写操作 401（评审 M-3），authRouter 之后的路由才受影响
+apiRouter.use(rejectDegradedWrites);
 
 // AUTH_REQUIRED=true 时，authRouter 里已放行的端点不受影响，所有业务接口都要登录
 if (env.auth.required) apiRouter.use(enforceAuth);

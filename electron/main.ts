@@ -46,18 +46,18 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.SESSION_ENQUEUE, (_e, sessionId: string, input: Record<string, unknown>) => {
-    return getOrchestrator().enqueue(sessionId, input);
+    return getOrchestrator().enqueue('local', sessionId, input);
   });
 
   ipcMain.handle(IPC_CHANNELS.SESSION_GET, (_e, sessionId: string) => {
-    return getOrchestrator().getSession(sessionId);
+    return getOrchestrator().getSession('local', sessionId);
   });
 
   // Session run：main 发起 AsyncGenerator，逐事件推给 renderer
   ipcMain.on(IPC_CHANNELS.SESSION_RUN, async (event: IpcMainEvent, sessionId: string) => {
     const channel = `agent:session:run:${sessionId}`;
     try {
-      for await (const evt of getOrchestrator().run(sessionId)) {
+      for await (const evt of getOrchestrator().run('local', sessionId)) {
         event.reply(channel, evt);
       }
     } catch (err) {
