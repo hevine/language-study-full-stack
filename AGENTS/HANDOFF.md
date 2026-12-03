@@ -57,7 +57,7 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 ### [R-004] 修复评审 M-2（Agent 对象归属 + 会话 TTL）与 M-3（无效令牌降级打标 + 写保护）
 - 状态：已交付（待验收，未提交）
 - 上游：用户直派 → 下游：Trae
-- 分支 / 工作区：`feat/R-004-agent-ownership-auth-guard`（提交 `9447e53`）→ 已快进合并回 `main`；**未推送**（与 R-003 的 `4e9e67e` 一起等用户指示后统一 push，当前 main 领先 origin/main 2 个提交）
+- 分支 / 工作区：`feat/R-004-agent-ownership-auth-guard`（提交 `9447e53`）→ 已快进合并回 `main` 并推送远端（与 R-003 `4e9e67e` 一同在 `origin/main`）
 - **契约**
   - 范围：M-2——会话 enqueue/getSession/run/getTask 按 userId 归属（越权一律「不存在」，404/yield error），录音服务层归属守卫（历史无 userId 视为 local，免迁移），会话 Map 滑动 TTL 2h + 10min 扫描；M-3——无效令牌降级打标（作用域 invalidToken + X-Auth-Degraded 响应头），业务写操作 401 TOKEN_INVALID（rejectDegradedWrites 挂 authRouter 之后）
   - 边界：登录/刷新/登出路由不受写拦截影响；纯游客（从未有令牌）行为完全不变；TTL 只影响内存会话，不落盘数据无影响
