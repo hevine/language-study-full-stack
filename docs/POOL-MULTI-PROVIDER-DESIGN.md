@@ -122,11 +122,23 @@
 
 仅注册 provider（tab 预留），无 Key、无线路、无包。
 
+> **2026-12-03 更新**：用户已提供 tokenHub 体验包清单并录入（Key 仍待录）——
+> deepseek-v4.1-flash-1017 与 glm-5.3 各赠 1,000,000 token（modality llm，
+> priority 400/410）；hy-3d-3.6 与 hy-3d-polygen-image-3.0 各赠 100 积分
+> （modality 3d，unit=credit 新增枚举值）；到期均为 2027-12-03。credit 单位
+> 与 char/秒 等一样只登记观测、不自动扣减、不参与停线。
+
 ### 平台 Key
 
 - 火山方舟 Key：用户已在对话中提供，**由用户在面板「统一 Key」入口自行粘贴**（明文不过 git、不进日志）；
 - 百炼 Key：待用户在面板输入（加密落盘）；
 - 腾讯：待定。
+
+> **2026-12-03 实测补充**：①三平台 Key 均已由用户在面板录入（方舟 Key 已轮换）；
+> 方舟 llm（glm-5-4-261123）与百炼 llm（qwen3.8-max）测通真实通过。②方舟的
+> embedding / TTS / ASR 模型按名称直连返回 404 `InvalidEndpointOrModel.NotFound`
+> ——方舟免费额度类模型绑定**推理接入点**，需在方舟控制台创建后把线路的
+> 「模型名」改成 `ep-xxx` 接入点 ID（面板线路编辑即可，无需改代码）。
 
 ## 7. 语音真接入（P5/P6，单独排期）
 
