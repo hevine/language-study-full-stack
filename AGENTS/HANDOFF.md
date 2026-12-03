@@ -55,9 +55,9 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 ---
 
 ### [R-007] AI 工作台个性化 P3（记忆蒸馏 + 计划完成率回流 + 记忆面板）
-- 状态：已交付（待验收）
+- 状态：已验收（已合入 main 并推送 @ `2db9db0`）
 - 上游：用户（P1+P2 交付后追加 P3）→ 下游：Trae（已完成；个性化分期 P1/P2/P3 至此全部落地）
-- 分支 / 工作区：`feat/R-007-memory-distill`（基于 R-006 分支之上，**未合入、未推送**——R-006 与 R-007 都在等用户确认）
+- 分支 / 工作区：`feat/R-007-memory-distill`（含 R-006 提交，两者已一并 ff 合入 main）
 
 - **契约**
   - 情景层：会话收尾异步 LLM 摘要 → `memory_episodes`（先同步提取事实，LLM/落库全在后台，绝不阻塞 SSE；LLM 失败回落模板摘要，时间线不缺账）
@@ -91,7 +91,7 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 ---
 
 ### [R-006] AI 工作台个性化 P1+P2（事件地基 + 每日计划 + 四类意图）
-- 状态：已交付（待验收）
+- 状态：已验收（已合入 main 并推送 @ `7d1fac0`）
 - 上游：用户（方案定稿 `docs/AI-WORKBENCH-PERSONALIZATION-DESIGN.md`）→ 下游：Trae（已完成；P3 记忆蒸馏未开工）
 - 分支 / 工作区：`feat/R-006-ai-workbench-p1p2`
 
