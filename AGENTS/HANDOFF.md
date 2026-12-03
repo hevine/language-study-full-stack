@@ -49,6 +49,37 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 
 ## 交接卡
 
+### [B-001] 长难句译文预生成（教材全单元批量写永久缓存，烧 12-05 到期资源包）
+- 状态：**进行中（全量批跑后台执行，预计 ~2h；脚本已交付）**
+- 上游：Trae（用户需求：到期前把智谱包额度烧在刀刃上）→ 下游：无（跑完即收益）
+- 分支 / 工作区：`feat/B-001-sentence-notes-pregen` @ `ea6ca8d`（未合 main，脚本交付；运行产物只进 .data/app.db，不进 git）
+- 契约
+  - 范围：`scripts/batch/pregenSentenceNotes.ts` 新增；遍历全部教材单元（多用户归属），每单元取最长 6 句直调 `annotateSentences`
+  - 边界：不改任何线上代码/表结构；批次必须与线上逐字节一致
+  - 验收标准：见 TASKS.md B-001
+- 关键设计（接手者必读）
+  1. **缓存一致性是生死线**：sentence-notes 的 cacheKey = `sentence-notes|<lang>|sha256(整批句子 join('\n'))`，线上批次 = `materialSentences(ctx, lang)`（materialContent.ts 每单元按长度降序取 6）。脚本直接 import 同一函数，**不要重写切句逻辑**，否则永不命中。
+  2. **归属**：ko 教材属于登录用户 `usr_5f79798dc0964a9eac5d`，脚本用 `runAsUser(owner)` 列教材并写缓存（requestScope.ts 专为此提供）；无 scope 时回落 'local'。
+  3. ja 有 52 个单元切不出句子（词表类 body），线上语法卡同样为空，跳过即正确——366 批是「有句单元」口径（en 104 / ja 243 / ko 19）。
+  4. 「译文不全」的批次按线上语义**不写缓存**，重跑会重新消耗——第二轮只重试一次并输出清单；零星失败（如精编语法 u4 两次零命中）隔天重跑即可。
+- 交付物 / 证据
+  - typecheck 0 错；冒烟：`--lang ja --limit 1` 生成落库（4178 tok / 57s），重跑秒回缓存；`精编语法` 抽样 6 批 5 成功 1 持续失败（非系统性）
+  - 进度看 `ai_gen_runs WHERE kind='sentence-notes'`（日志文件有 4KB 块缓冲延迟，以 DB 为准）；汇总自动输出 token 差值
+- 备注：调度自动「快过期包优先」（R-009/R-010），烧的是 glm-5.3-flash 两包；到期自动停线兜底。
+
+### [B-002] 英语取词池修复：精讲覆盖的 95 个分级词不再被排除（0 token 方案）
+- 状态：**待验收**
+- 上游：Trae → 下游：无
+- 分支 / 工作区：`feat/B-002-en-enhanced` @ `f790eba`（未合 main）
+- 契约
+  - 范围：`server/src/content/lexicon.ts` pickEnEntries 过滤放宽 + 注释更新；TASKS.md 登记 B-001~B-005
+  - 边界：不生成重复内容——原计划「LLM 补 95 词」经查证不必要，改为代码修复
+  - 验收标准：见 TASKS.md B-002
+- 关键结论（接手者必读）：分级词 1603 中非 enhanced 95 个，**全部**已有 toeflLexicon 精讲四件套（`exportToeflPending.ts` 口径 pending=0）；真正缺口是 pickEnEntries 只认 enhanced 层。若未来往分级表加新词且无精讲，再用 `exportToeflPending.ts` 导清单补（生成脚本思路见本卡历史，未保留死代码）。
+- 交付物 / 证据
+  - typecheck 0 错 · `npm test` 全绿 · 5 档位 × 10 seed 取词 657 词 **0 空卡** · 样本含 43/95 原被排除词（池按构造已含全部 95）
+- 备注： 词库缺口盘点结论——**日语 JLPT 例句 10010/10010、韩语分级 7826/7826 均已齐**，勿再跑词库补全类任务。
+
 ### [R-013] 多平台池 P4：治理台 provider 注册表 + 平台 tab + 全模态测通
 - 状态：**已验收（用户确认，已合入 lingua-ops main @ `e47f2cb`，含 P0 调度排序修复；未 push 远端）**
 - 上游：Trae → 下游：无（P5 语音接入接棒）
