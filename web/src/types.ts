@@ -1164,6 +1164,14 @@ export interface AiStats {
   activeProvider: string;
 }
 
+/** 长难句译文标注：items 顺序与请求的句子一一对应，没标上的译文为 null */
+export interface SentenceNotesResponse {
+  cached: boolean;
+  model: string;
+  provider: string;
+  items: Array<{ text: string; translation: string | null; tips: string[] }>;
+}
+
 /* ---------------- 升级自测（完整分项卷） ---------------- */
 
 export type ExamSectionKey = 'listening' | 'vocab' | 'grammar' | 'reading' | 'writing';
