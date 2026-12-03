@@ -30,6 +30,12 @@ export function createApp() {
   app.use(cors({ origin: env.isProd ? false : DEV_ORIGINS, credentials: true }));
   app.use(express.json({ limit: '1mb' }));
 
+  // API 响应禁止浏览器缓存：号池状态/资源包余量这类数据时刻在变，
+  // 没有它 SPA 的 fetch 会吃到启发式缓存的旧 JSON，用户看到「已过期」却还显示剩 3 天
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
   app.use('/api', apiRouter);
   app.use('/api', notFoundHandler);
 

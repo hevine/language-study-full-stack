@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { env } from '../config/env';
 import { providerById, providerForBaseUrl } from '../content/llmProviders';
 import { db } from '../db';
-import { urgentExpiryMs } from './llmPacks';
+import { isModelPackStopped, urgentExpiryMs } from './llmPacks';
 import { logger } from '../lib/logger';
 import { fingerprintSecret, maskSecret, openSecret, sealSecret } from '../lib/secret';
 import { getSetting, setSetting } from '../repositories/misc';
@@ -49,6 +49,8 @@ export interface PoolKeyView {
   needsKey: boolean;
   source: 'db' | 'env';
   jsonMode: boolean;
+  /** 该模型的资源包已全部过期/耗尽：线路保留在池里但不再参与调度，防止掉进钱包按量计费 */
+  packStopped: boolean;
 }
 
 export interface PoolCandidate {
@@ -178,6 +180,7 @@ function toView(row: KeyRow): PoolKeyView {
     needsKey: status === 'unset',
     source: 'db',
     jsonMode: info.jsonMode,
+    packStopped: isModelPackStopped(row.model),
   };
 }
 
@@ -241,6 +244,7 @@ export function listPoolKeys(): PoolKeyView[] {
       needsKey: false,
       source: 'env',
       jsonMode: envKey.jsonMode,
+      packStopped: isModelPackStopped(envKey.model),
     });
   }
   return views;
@@ -255,6 +259,8 @@ export function poolCandidates(): PoolCandidate[] {
     const secret = secretOf(row);
     if (!secret) continue;
     if (effectiveStatus(row, true) !== 'ready') continue;
+    // 资源包全部过期/耗尽的模型：宁可回落其他额度，不走钱包按量计费
+    if (isModelPackStopped(row.model)) continue;
     const info = providerInfo(row.base_url, row.provider_id);
     candidates.push({
       keyId: row.id,
@@ -271,7 +277,7 @@ export function poolCandidates(): PoolCandidate[] {
   }
 
   const envKey = envCandidate();
-  if (envKey) candidates.push(envKey);
+  if (envKey && !isModelPackStopped(envKey.model)) candidates.push(envKey);
 
   // 精妙用额：快到期且还有余量的资源包，其覆盖的线路排到最前（不用完就作废先烧）。
   // 稳定排序——没有紧迫包的线路保持用户排好的优先级不动。
@@ -306,7 +312,7 @@ export function candidateById(id: string): PoolCandidate | null {
 
 export function poolSummary(): PoolSummary {
   const views = listPoolKeys();
-  const ready = views.filter((view) => view.enabled && view.status === 'ready');
+  const ready = views.filter((view) => view.enabled && view.status === 'ready' && !view.packStopped);
   return {
     total: views.length,
     enabled: views.filter((view) => view.enabled).length,

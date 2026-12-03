@@ -529,6 +529,8 @@ export interface LlmPoolKey {
   needsKey: boolean;
   source: 'db' | 'env';
   jsonMode: boolean;
+  /** 该模型的资源包已全部过期/耗尽：线路保留在池里但不再参与调度，防止钱包按量计费 */
+  packStopped: boolean;
 }
 
 export interface LlmPoolSummary {
