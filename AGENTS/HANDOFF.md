@@ -55,9 +55,9 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 ---
 
 ### [R-012] 模型池治理化 P1：waiyu-baodian 接入远端池（协同模式双跑）
-- 状态：待验收
-- 上游：SPEC（`docs/POOL-GOVERNANCE-DESIGN.md` §8 P1，R-011 定稿）→ 下游：Trae（已完成，待用户验收）
-- 分支 / 工作区：`feat/P1-remote-pool`（基于 main @ `99bdf28`）
+- 状态：已验收（用户验收；已合入 main @ `71216c6`；4399 已切流 POOL_REMOTE_ENABLED=true）
+- 上游：SPEC（`docs/POOL-GOVERNANCE-DESIGN.md` §8 P1，R-011 定稿）→ 下游：Trae（已完成并上线）
+- 分支 / 工作区：`feat/P1-remote-pool` @ `793fbd2`（基于 main @ `99bdf28`）
 
 - **契约**
   - 范围：`POOL_REMOTE_URL/PROJECT/TOKEN/ENABLED` 四键入 env；新增 `services/poolRemote.ts`（dispatch 缓存 TTL≤30s、用量/失败 fire-and-forget 上报、失联熔断）；`llm.ts` 远端候选优先轮换 + 上报挂点；对账脚本
