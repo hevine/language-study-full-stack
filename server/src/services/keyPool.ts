@@ -64,7 +64,8 @@ export interface PoolCandidate {
   timeoutMs: number;
   /** 上次失败的原始信息（持久化在 llm_keys.last_error），用于长输出任务避坑 */
   lastError?: string | null;
-  source: 'db' | 'env';
+  /** remote = 线路来自治理台 dispatch（不落本地库，用量/失败回传治理台记账） */
+  source: 'db' | 'env' | 'remote';
 }
 
 export interface PoolSummary {

@@ -35,7 +35,7 @@ if (!fs.existsSync(path.join(GOV_HOME, 'go.mod'))) {
 
 const KEY_BYTES = 32;
 
-function normalizeKey(raw) {
+function normalizeKey(raw: string): Buffer {
   const text = raw.trim();
   if (/^[0-9a-fA-F]{64}$/.test(text)) return Buffer.from(text, 'hex');
   if (/^[A-Za-z0-9+/=]+$/.test(text)) {
@@ -45,7 +45,7 @@ function normalizeKey(raw) {
   return crypto.createHash('sha256').update(text).digest();
 }
 
-function readBaodianMaster() {
+function readBaodianMaster(): Buffer {
   if (process.env.LLM_MASTER_KEY?.trim()) return normalizeKey(process.env.LLM_MASTER_KEY);
   const file = path.join('.data', '.llmkey');
   if (fs.existsSync(file)) {
@@ -55,7 +55,7 @@ function readBaodianMaster() {
   throw new Error('找不到 baodian 主密钥（LLM_MASTER_KEY 或 .data/.llmkey），无法解密线路 Key');
 }
 
-function readOrCreateGovMaster() {
+function readOrCreateGovMaster(): { key: Buffer; generated: boolean; plaintext?: string } {
   const envPath = path.join(GOV_HOME, '.env');
   if (fs.existsSync(envPath)) {
     const match = fs.readFileSync(envPath, 'utf8').match(/^APP_POOL_MASTER_KEY=(.+)$/m);
@@ -70,7 +70,7 @@ function readOrCreateGovMaster() {
   return { key: normalizeKey(generated), generated: true, plaintext: generated };
 }
 
-function openSecret(master, blob) {
+function openSecret(master: Buffer, blob: string | null | undefined): string {
   const text = (blob ?? '').trim();
   if (!text) return '';
   if (!text.startsWith('v1:')) return text; // 旧明文平滑迁移语义
@@ -86,7 +86,7 @@ function openSecret(master, blob) {
   ]).toString('utf8');
 }
 
-function sealSecret(master, plain) {
+function sealSecret(master: Buffer, plain: string): string {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', master, iv);
   const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
@@ -94,19 +94,55 @@ function sealSecret(master, plain) {
   return ['v1', iv.toString('base64url'), tag.toString('base64url'), encrypted.toString('base64url')].join(':');
 }
 
-function fingerprint(secret) {
+function fingerprint(secret: string): string {
   return crypto.createHash('sha256').update(secret.trim()).digest('hex').slice(0, 10);
 }
 
 // ---- 读 baodian 库 -----------------------------------------------------------
 
 const db = new Database('.data/app.db', { readonly: true });
+
+interface KeyRow {
+  id: string;
+  label: string;
+  provider_id: string;
+  base_url: string;
+  model: string;
+  key_cipher: string;
+  key_masked: string;
+  key_fingerprint: string;
+  priority: number;
+  enabled: number;
+  status: string;
+  cooldown_until: string | null;
+  fail_count: number;
+  success_count: number;
+  last_error: string | null;
+  last_error_at: string | null;
+  last_used_at: string | null;
+  created_at: string;
+}
+
+interface PackRow {
+  id: string;
+  label: string;
+  provider_id: string | null;
+  model: string;
+  initial_tokens: number;
+  snapshot_at: string;
+  expires_at: string;
+  note: string | null;
+  enabled: number;
+  created_at: string;
+  updated_at: string;
+}
+
 const keyRows = db.prepare(
   'SELECT * FROM llm_keys ORDER BY priority ASC, created_at ASC',
-).all();
+).all() as KeyRow[];
 const packRows = db.prepare(
   'SELECT * FROM llm_packs ORDER BY expires_at ASC, created_at ASC',
-).all();
+).all() as PackRow[];
 db.close();
 
 const JSON_MODE_BY_PROVIDER = new Set(['zhipu', 'dashscope', 'deepseek']);
@@ -169,11 +205,24 @@ const packs = packRows.map((row) => ({
 
 // ---- 项目注册（保留已有；没有则注册 waiyu-baodian） -------------------------
 
-let state = { version: 1, projects: [], lines: [], packs: [] };
-let issuedToken = null;
+interface PoolProject {
+  id: string;
+  tokenCipher: string;
+  createdAt: string;
+}
+
+interface PoolState {
+  version: number;
+  projects: PoolProject[];
+  lines: unknown[];
+  packs: unknown[];
+}
+
+let state: PoolState = { version: 1, projects: [], lines: [], packs: [] };
+let issuedToken: string | null = null;
 if (fs.existsSync(STATE_PATH)) {
   try {
-    state = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));
+    state = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8')) as PoolState;
   } catch {
     console.error('✗ 治理台 pool-state.json 不是合法 JSON，中止（请人工确认后删除重建）');
     process.exit(1);
