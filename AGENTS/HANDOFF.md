@@ -54,6 +54,24 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 
 ---
 
+### [R-005] 手绘 favicon（浏览器标签页图标）
+- 状态：已交付（待验收）
+- 上游：用户 → 下游：Trae（已完成）
+- 分支 / 工作区：`feat/R-005-favicon`
+
+- **契约**
+  - 范围：
+    1. 手绘 `web/public/favicon.svg`：液态玻璃调性（iOS 蓝 #0a6cff 渐变圆角方块）+ 打开的白书 + 页内精读线 + 顶部玻璃高光
+    2. `web/index.html` 注入 `<link rel="icon" type="image/svg+xml" href="/favicon.svg">`
+  - 边界：不生成 .ico / PNG 位图（现代浏览器走 SVG；Safari 旧版标签页无图标，可后续补位图回退）；不改其余页面资产
+  - 验收标准：vite build 后 `dist/web/favicon.svg` 存在；线上 `GET /favicon.svg` 200 image/svg+xml；浏览器渲染验收通过
+- **交付物**
+  - 改动文件：`web/public/favicon.svg`（新增）、`web/index.html`、`AGENTS/TASKS.md`、`AGENTS/HANDOFF.md`
+  - 证据：`npm run build` 成功（2.23s）；`curl -I /favicon.svg` → 200 image/svg+xml（4399）；浏览器打开 SVG 渲染验收 PASS（蓝渐变 + 白书 + 页线 + 高光，无 XML 泄露）
+- **备注**：favicon 经 `web/public/` → vite 拷贝 → `dist/web/` → express.static 生效，无需重启服务。
+
+---
+
 ### [R-004] 修复评审 M-2（Agent 对象归属 + 会话 TTL）与 M-3（无效令牌降级打标 + 写保护）
 - 状态：已交付（待验收，未提交）
 - 上游：用户直派 → 下游：Trae

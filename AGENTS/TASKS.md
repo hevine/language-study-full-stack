@@ -33,6 +33,7 @@
 | R-002 | 修复评审 H-1/H-2：settings 写门禁 + baseUrl 校验 | Trae | 已验收 | 多用户形态学生写 Key 403/管理员 200；私网 baseUrl 400；游客形态回归 200；typecheck/test/check:auth 全绿 | `feat/R-002-settings-guard` @ `309b1a1`（已合入 main 并推送） | R-001 |
 | R-003 | 修复评审 M-1：AUTH_REQUIRED=auto 联动监听面 + 启动告警三态 | Trae | 已验收 | 对外监听 auto 时未登录 401；false 裸奔有 error 告警；回环游客习惯不变；三态 e2e 3/3 | `feat/R-003-m1-auth-auto` @ `4e9e67e`（已合入 main） | R-002 |
 | R-004 | 修复评审 M-2（Agent 会话/录音归属 + 会话 TTL）与 M-3（无效令牌降级打标 + 业务写 401）；顺带修复 R-002 设置写门禁误拦业务路由的回归 | Trae | 已验收 | M-2 越权 404/本人 200、录音同验、TTL 滑动清理；M-3 坏令牌 GET 降级+X-Auth-Degraded、写 401 TOKEN_INVALID、refresh 不受影响、纯游客不受影响；e2e 10/10；typecheck/test(17)/check:auth(10) 全绿 | `feat/R-004-agent-ownership-auth-guard` @ `9447e53`（已合入 main 并推送） | R-003 |
+| R-005 | 手绘 favicon（浏览器标签页图标） | Trae | 待验收 | web/public/favicon.svg 手绘 SVG（液态玻璃蓝 + 打开的书），index.html 注入 link；vite build 后线上 /favicon.svg 返回 200 image/svg+xml；浏览器渲染验收通过 | `feat/R-005-favicon` | — |
 
 ---
 
