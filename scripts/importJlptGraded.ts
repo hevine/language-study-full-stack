@@ -17,8 +17,9 @@
  *     detailed: boolean —— 是否有完整精讲字段
  *
  * 用法：
- *   tsx scripts/importJlptGraded.ts --check   # 只校验源数据
- *   tsx scripts/importJlptGraded.ts --out server/src/content/jlpt-graded.json
+ *   tsx scripts/importJlptGraded.ts --base <教研数据目录> --check   # 只校验源数据
+ *   tsx scripts/importJlptGraded.ts --base <教研数据目录> --out server/src/content/jlpt-graded.json
+ *   数据目录也可用环境变量 JLPT_SRC_DIR 指定（换机器不依赖任何写死的路径）
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,7 +31,11 @@ function arg(name: string): string | undefined {
 }
 const checkOnly = process.argv.includes('--check');
 
-const BASE = '/Users/zhua/Doubao/chats/2026-11-26/new-chat';
+const BASE = (arg('base') ?? process.env.JLPT_SRC_DIR ?? '').trim();
+if (!BASE) {
+  console.error('缺少教研数据目录：用 --base <目录> 或设置环境变量 JLPT_SRC_DIR（目录内应有 JLPT分级词汇总库_N1_全量10000条.md 等文件）');
+  process.exit(1);
+}
 const MAIN = `${BASE}/JLPT分级词汇总库_N1_全量10000条.md`;
 const N3FILE = `${BASE}/JLPT分级词汇总库_N3_全量3700条.md`;
 const N2FILE = `${BASE}/JLPT分级词汇总库_N2_全量6000条.md`;
