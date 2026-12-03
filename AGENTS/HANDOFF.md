@@ -50,9 +50,9 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 ## 交接卡
 
 ### [R-013] 多平台池 P4：治理台 provider 注册表 + 平台 tab + 全模态测通
-- 状态：已交付（待验收）
-- 上游：Trae → 下游：人（验收后合 main）
-- 分支 / 工作区：lingua-ops `feat/P4-multi-provider` @ `7fed924`（基于 P0 修复分支 a8e519b，**未合 main**）；线上已跑 `bin/lingua-ops-0.2.2-r2`（后台 shell，8787）
+- 状态：**已验收（用户确认，已合入 lingua-ops main @ `e47f2cb`，含 P0 调度排序修复；未 push 远端）**
+- 上游：Trae → 下游：无（P5 语音接入接棒）
+- 分支 / 工作区：`feat/P4-multi-provider` @ `116dcfd` 已合并；线上跑 `bin/lingua-ops-0.2.2-r6`（8787，与 main 树一致）
 - 契约
   - 范围：SPEC `docs/POOL-MULTI-PROVIDER-DESIGN.md` §2/§3/§4/§5/§6 + §8 P4 验收
   - 边界：不改调度算法语义（chat dispatch 与 P1 一致）；非 token 包只观测不扣减；语音真接入是 P5/P6
