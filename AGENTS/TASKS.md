@@ -47,7 +47,7 @@
 | B-001 | 长难句译文预生成：遍历全部教材单元（多用户归属）用 materialSentences 同款切句 → 直调 annotateSentences 写 ai_gen_runs 永久缓存 | Trae | 进行中 | ①三语 366 批全覆盖（有句单元），重跑全程 cached=true、0 token；②抽查打开对应单元语法任务卡译文秒开；③汇总消耗 tokens 与失败清单 | `feat/B-001-sentence-notes-pregen` | R-008 |
 | B-002 | EN 分级词取词池修复：95 个「缺 enhanced 但已有精讲四件套」的词被 pickEnEntries 过滤条件误排除，改为增强层或精讲词库任一覆盖即入池（0 token 代码修复） | Trae | 待验收 | ①typecheck/test 全绿；②跨 5 档位多 seed 取词 600 条 0 空卡；③取词样本含原被排除的精讲词（实测 43/95 入样）；④不生成重复内容、不烧 token | `feat/B-002-en-enhanced` | — |
 | B-003 | 通用批跑器 runTasks：读 tasks JSONL（id/system/user/meta 行协议）→ 并发/限流调 chatJson → 结果 JSONL，断点续跑、失败记账 | Trae | 待验收 | ①中断重跑不重复消耗（跳过已有 ok 行）；②失败记账不中断；③实时输出 token 累计与当前线路；④与 importQuestions 行协议互通（冒烟实测） | `feat/B-003-run-tasks` | B-002 |
-| B-004 | 知识点补题·英语：buildQuestionTasks --lang en → runTasks → importQuestions（三条硬规则照旧） | Trae | 待认领 | ①en 挂题知识点 17 → ≥800；②抽 20 题人工过质量关；③练习页能取到新题 | `feat/B-004-en-questions` | B-003 |
+| B-004 | 知识点补题·英语：buildQuestionTasks --lang en → runTasks → importQuestions（三条硬规则照旧）；可补 vocab 1598 + grammar 200 + skill 5 = 1803 点 | Trae | 进行中 | ①en 挂题知识点 17 → ≥800；②抽 20 题人工过质量关；③练习页能取到新题 | `feat/B-004-en-questions` | B-003 |
 | B-005 | 知识点补题·日/韩（预算主力 ~15M tokens）：同管线，ko 优先（挂题率 1.1%）；12-05 到期包耗尽自动停线，不足按 exam_weight 截断 | Trae | 待认领 | ①ko 挂题 ≥2000、ja 挂题 ≥3000；②拒绝率 ≤30% 且不合格题全部记账 | `feat/B-005-jako-questions` | B-004 |
 
 ---

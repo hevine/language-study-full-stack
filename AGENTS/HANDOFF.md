@@ -49,6 +49,22 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 
 ## 交接卡
 
+### [B-004] 知识点补题·英语（build → runTasks → importQuestions 全管线）
+- 状态：**进行中（接力链后台执行：等 B-001 结束 → 全量 1803 条 → 自动入库；冒烟 20 条已入库）**
+- 上游：Trae → 下游：B-005（日/韩同管线，预算主力）
+- 分支 / 工作区：`feat/B-004-en-questions`（基于 feat/B-003-run-tasks；未合 main）
+- 契约
+  - 范围：纯运营任务（无代码改动）——`scripts/batch/out/questions-tasks-en.jsonl`（1803 条：vocab 1598 + grammar 200 + skill 5）+ 结果 JSONL + 看板
+  - 边界：题目质量由 importQuestions 三条硬规则把关（内容哈希去重 / source='llm' 可回滚 / 不合格丢弃记账）
+  - 验收标准：见 TASKS.md B-004
+- 交付物 / 证据（冒烟 20 条）
+  - runTasks 20/20 ok（Σ55.9K tok，~2.8K tok/题）；importQuestions 拒收 2（答案越界 NaN、选项数 3）→ **入库 18 题，en 挂题知识点 17 → 35，en 题库 18 → 36**
+  - 抽查质量：be 动词主谓一致 / 一般现在时三单 / 一般过去时——题干自然、干扰项像真实错法、解析双说明（正确项为什么对 + 最易误选项为什么错），难度 0.3–0.4
+- 备注
+  1. **token 修正**：实测 ~2.8K tok/题（原估 1K），全量 1803 题约 **5M tokens**；B-001 全量预计 ~2M；给 B-005（ja/ko ~1.8 万点）剩 ~11M——不够全覆盖，跑时按 exam_weight 从高到低截断（buildQuestionTasks 已按此排序）。
+  2. 接力链日志：`/tmp/b004-full.log`（等 B-001 进程退出后自动开跑，concurrency 4；runTasks 断点续跑，中断重跑同一命令即可）。
+  3. 入库幂等：结果文件重复 import 按内容哈希去重，不会双题。
+
 ### [B-003] 通用批跑器 runTasks（任务 JSONL → 池调度 → 结果 JSONL）
 - 状态：**待验收**
 - 上游：Trae → 下游：B-004/B-005 补题管线直接使用
