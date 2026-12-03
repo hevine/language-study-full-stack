@@ -12,6 +12,7 @@ import { NotFoundError } from '../../lib/errors';
 import { logger } from '../../lib/logger';
 import type { AgentRuntime } from '../core';
 import { runAgent, type AgentEvent } from '../core';
+import { loadSession, recordEvent, saveSession } from '../memory/store';
 import { routeMulti } from '../core/router';
 import type { Bag, LangCode } from '../types';
 import type { SessionEvent, SessionState, SessionTask } from './types';
@@ -54,6 +55,7 @@ export class SessionOrchestrator {
       lastActiveAt: Date.now(),
     };
     sessions.set(sessionId, state);
+    saveSession(state);
     logger.info('session created', { sessionId, userId, lang });
     return sessionId;
   }
@@ -61,13 +63,27 @@ export class SessionOrchestrator {
   /**
    * 归属校验（评审 M-2）：session 只对创建它的用户可见。
    * 不存在的与别人的统一按「不存在」返回，避免暴露会话是否存在。
+   * 内存未命中时从库恢复（会话落库，R-006）：重启后未过期会话照常可用。
    */
   private requireOwned(sessionId: string, userId: string): SessionState {
     sweepExpiredSessions();
-    const state = sessions.get(sessionId);
-    if (!state || state.userId !== userId) throw new NotFoundError('会话不存在或已过期');
-    state.lastActiveAt = Date.now();
+    const state = this.resolveState(sessionId, userId);
+    if (!state) throw new NotFoundError('会话不存在或已过期');
     return state;
+  }
+
+  /** 内存 → 库 的两级查找；从库恢复后重新挂进内存 Map 并刷新滑动 TTL */
+  private resolveState(sessionId: string, userId: string): SessionState | null {
+    const hit = sessions.get(sessionId);
+    if (hit && hit.userId === userId) {
+      hit.lastActiveAt = Date.now();
+      return hit;
+    }
+    const restored = loadSession(sessionId, userId);
+    if (!restored) return null;
+    restored.lastActiveAt = Date.now();
+    sessions.set(sessionId, restored);
+    return restored;
   }
 
   /** 将输入加入队列；routeMulti 可能产生多个 task */
@@ -101,6 +117,7 @@ export class SessionOrchestrator {
           exam: input.exam,
         },
       });
+      saveSession(state);
       return [taskId];
     }
 
@@ -123,6 +140,7 @@ export class SessionOrchestrator {
           helpLevel: input.helpLevel as 'L0' | 'L1' | 'L2' | 'L3' | undefined,
         },
       });
+      saveSession(state);
       return [taskId];
     }
 
@@ -133,7 +151,7 @@ export class SessionOrchestrator {
     );
 
     if (matches.matches.length === 0) {
-      // 无法路由时作为 clarify task
+      // 无法路由时作为 clarify task（意图关键词仍会在 runAgent 里接住 plan/practice 等提问）
       const taskId = newTaskId();
       state.tasks.push({
         id: taskId,
@@ -147,6 +165,7 @@ export class SessionOrchestrator {
           text: input.text,
         },
       });
+      saveSession(state);
       return [taskId];
     }
 
@@ -169,14 +188,15 @@ export class SessionOrchestrator {
       });
       taskIds.push(taskId);
     }
+    saveSession(state);
     return taskIds;
   }
 
   /** 按队列顺序执行所有 queued task */
   async *run(userId: string, sessionId: string): AsyncGenerator<SessionEvent> {
     // SSE 路由已发出响应头，这里沿用「yield 错误事件」而不是抛错，保证流式契约不破坏
-    const state = sessions.get(sessionId);
-    if (!state || state.userId !== userId) {
+    const state = this.resolveState(sessionId, userId);
+    if (!state) {
       yield { type: 'error', message: '会话不存在或已过期' };
       return;
     }
@@ -217,23 +237,29 @@ export class SessionOrchestrator {
 
       // 合并 bag 到 sharedBag（profile.read 等共享数据）
       state.sharedBag = { ...state.sharedBag, ...currentBag };
+      // 每个任务落一次库：进程在这里挂了，已完成的任务也不丢
+      saveSession(state);
     }
 
+    // 会话收尾事件：闭环统计的原始事实之一（R-006 埋点）
+    recordEvent(userId, state.lang, 'session.completed', {
+      sessionId,
+      tasks: state.tasks.length,
+      failed: state.tasks.filter((task) => task.status === 'failed').length,
+    });
+    saveSession(state);
     yield { type: 'session-done', sessionId };
   }
 
   getTask(userId: string, sessionId: string, taskId: string): SessionTask | undefined {
-    const state = sessions.get(sessionId);
-    if (!state || state.userId !== userId) return undefined;
+    const state = this.resolveState(sessionId, userId);
+    if (!state) return undefined;
     return state.tasks.find((t) => t.id === taskId);
   }
 
   /** 无匹配或别人的会话一律返回 undefined（路由层据此 404），不泄露存在性 */
   getSession(userId: string, sessionId: string): SessionState | undefined {
-    const state = sessions.get(sessionId);
-    if (!state || state.userId !== userId) return undefined;
-    state.lastActiveAt = Date.now();
-    return state;
+    return this.resolveState(sessionId, userId) ?? undefined;
   }
 
   private mapEvent(taskId: string, event: AgentEvent): SessionEvent | null {

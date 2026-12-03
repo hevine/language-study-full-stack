@@ -70,6 +70,7 @@ import type {
   AgentRunInput,
   AgentRunSummary,
   AgentScenesResponse,
+  DailyPlan,
   ExplainJobState,
 } from './agentTypes';
 import type { LoopArtifact, LoopCard, LoopDocument, LoopStats, LoopToday } from './loopTypes';
@@ -1069,6 +1070,21 @@ export const api = {
   // -------------------------------------------------------------------------
 
   agentScenes: () => request<AgentScenesResponse>('/agent/scenes', {}, 0),
+
+  /** 今日计划：入口卡先查；没有计划时 plan 为 null */
+  agentDailyPlanGet: (date?: string) =>
+    request<{ plan: DailyPlan | null }>(
+      `/agent/daily-plan${date ? `?date=${encodeURIComponent(date)}` : ''}`,
+      {},
+      0,
+    ),
+
+  /** 生成今日计划：当日已生成则原样返回（created=false，不重复消耗 LLM） */
+  agentDailyPlanCreate: (lang: string) =>
+    request<{ plan: DailyPlan; created: boolean }>('/agent/daily-plan', {
+      method: 'POST',
+      body: JSON.stringify({ lang }),
+    }, 0),
 
   agentRuns: (limit = 20) =>
     request<{ runs: AgentRunSummary[] }>(`/agent/runs?limit=${encodeURIComponent(String(limit))}`, {}, 0),

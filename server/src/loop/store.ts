@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentRun, Artifact } from '../agent/protocols';
+import { recordEvent } from '../agent/memory/store';
 import type DatabaseType from 'better-sqlite3';
 import { db } from '../db';
 import { addDays, diffDays, todayISO } from '../lib/date';
@@ -391,6 +392,13 @@ export function createLoopStore(database: DatabaseType.Database): LoopStore {
            VALUES (?, ?, ?, ?, ?, ?, 'review')`,
         )
         .run(randomUUID(), userId, cardId, nowLocal(), grade, Math.max(0, Math.round(ms)));
+      // 学习事件埋点（R-006）：与 loop_card_events 同事务写入，事实源不缺账
+      recordEvent(userId, row.lang, 'item.reviewed', {
+        cardId,
+        ruleId: row.rule_id,
+        grade,
+        ms: Math.max(0, Math.round(ms)),
+      });
     });
     apply();
 

@@ -41,6 +41,7 @@ import type {
   AgentScene,
   AgentSceneCategory,
   AgentVerifyReport,
+  DailyPlan,
   TranscriptSource,
 } from '../agentTypes';
 import type { DayResponse } from '../types';
@@ -124,6 +125,10 @@ export default function AgentStudio() {
   const [loop, setLoop] = useState<LoopToday | null>(null);
   const [day, setDay] = useState<DayResponse | null>(null);
   const [history, setHistory] = useState<AgentRunSummary[]>([]);
+  /** 今日计划：按需生成、当日幂等（R-006）—— null = 还没生成，渲染入口卡 */
+  const [dailyPlan, setDailyPlan] = useState<DailyPlan | null>(null);
+  const [planLoading, setPlanLoading] = useState(false);
+  const [planError, setPlanError] = useState<string | null>(null);
 
   /* ---------- 输入 ---------- */
   const [sceneId, setSceneId] = useState('');
@@ -203,6 +208,35 @@ export default function AgentStudio() {
     refreshHistory();
     refreshToday();
   }, [refreshHistory, refreshToday]);
+
+  /** 今日计划：进来先查一次，有就展示、没有就渲染入口卡（不预填任何内容） */
+  useEffect(() => {
+    let alive = true;
+    api
+      .agentDailyPlanGet()
+      .then((res) => {
+        if (alive) setDailyPlan(res.plan);
+      })
+      .catch(() => {
+        /* 查不到就当作没生成，入口卡照常渲染 */
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const generatePlan = async () => {
+    setPlanLoading(true);
+    setPlanError(null);
+    try {
+      const res = await api.agentDailyPlanCreate(language);
+      setDailyPlan(res.plan);
+    } catch (err) {
+      setPlanError((err as Error).message);
+    } finally {
+      setPlanLoading(false);
+    }
+  };
 
   // 离开页面时断开流，别让后端继续跑一个没人看的 run
   useEffect(
@@ -660,6 +694,53 @@ export default function AgentStudio() {
               : '采纳一次产物就会开始记录'}
           </span>
           <span className="studio-tile-go is-quiet">只数采纳并进复习的那一次</span>
+        </div>
+      </section>
+
+      {/* ---------------- 今日计划：按需生成、当日幂等（R-006） ---------------- */}
+      <section className="studio-result card" aria-label="今日计划">
+        <div className="studio-result-head">
+          <span>今日计划</span>
+          <span className="hint">
+            {dailyPlan
+              ? `${dailyPlan.date} · ${dailyPlan.source === 'llm' ? '规则选题 · 模型编排' : '纯规则模板'}`
+              : '不自动生成 —— 你要了才有'}
+          </span>
+        </div>
+        <div className="studio-result-body">
+          {dailyPlan ? (
+            <ArtifactView
+              artifact={
+                {
+                  artifactId: dailyPlan.id,
+                  type: 'plan-patch',
+                  renderer: 'plan-pane',
+                  title: '今日计划',
+                  data: {
+                    date: dailyPlan.date,
+                    goal: dailyPlan.goal,
+                    intro: dailyPlan.intro,
+                    source: dailyPlan.source,
+                    tasks: dailyPlan.tasks,
+                  },
+                  actions: [],
+                  writes: [],
+                } as unknown as AgentArtifact
+              }
+            />
+          ) : (
+            <div className="run-empty">
+              <p className="run-empty-title">为今天定制一个计划</p>
+              <ul className="run-empty-list">
+                <li>选题来自你的到期错题、薄弱项与近 7 日正确率 —— 规则算数，模型只把话说顺</li>
+                <li>当日只生成一次：再点开还是这份，不会重复消耗模型额度</li>
+              </ul>
+              <button className="btn btn-primary" disabled={planLoading} onClick={() => void generatePlan()}>
+                {planLoading ? '正在定制…（规则选题 + 模型编排）' : '生成今日计划'}
+              </button>
+              {planError ? <p className="run-step-error">{planError}</p> : null}
+            </div>
+          )}
         </div>
       </section>
 

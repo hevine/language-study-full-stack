@@ -34,6 +34,7 @@
 | R-003 | 修复评审 M-1：AUTH_REQUIRED=auto 联动监听面 + 启动告警三态 | Trae | 已验收 | 对外监听 auto 时未登录 401；false 裸奔有 error 告警；回环游客习惯不变；三态 e2e 3/3 | `feat/R-003-m1-auth-auto` @ `4e9e67e`（已合入 main） | R-002 |
 | R-004 | 修复评审 M-2（Agent 会话/录音归属 + 会话 TTL）与 M-3（无效令牌降级打标 + 业务写 401）；顺带修复 R-002 设置写门禁误拦业务路由的回归 | Trae | 已验收 | M-2 越权 404/本人 200、录音同验、TTL 滑动清理；M-3 坏令牌 GET 降级+X-Auth-Degraded、写 401 TOKEN_INVALID、refresh 不受影响、纯游客不受影响；e2e 10/10；typecheck/test(17)/check:auth(10) 全绿 | `feat/R-004-agent-ownership-auth-guard` @ `9447e53`（已合入 main 并推送） | R-003 |
 | R-005 | 手绘 favicon（浏览器标签页图标） | Trae | 已验收 | web/public/favicon.svg 手绘 SVG（液态玻璃蓝 + 打开的书），index.html 注入 link；vite build 后线上 /favicon.svg 返回 200 image/svg+xml；浏览器渲染验收通过 | `feat/R-005-favicon` @ `cf2ee4c`（已合入 main 并推送） | — |
+| R-006 | AI 工作台个性化 P1+P2：learning_events/user_profiles 落库 + 会话持久化 + 候选池/每日计划（按需幂等）+ 四类意图路由 + AgentStudio 入口卡 | Trae | 待验收 | ①做一次练习/评分/采纳能在 learning_events 查到事件，重启后未过期会话仍可 enqueue/run；②POST /agent/daily-plan 当日幂等（二次调用不重复生成）；③对话「练什么/来道题/为什么错/我学得怎样」四类意图各自走通；④Studio 显示入口卡或当日计划；⑤typecheck + 前端 build 通过。证据：typecheck 0 错 / test 17·17 / build 1.36s / 幂等与四类意图 curl 实测 / 会话重启恢复实测 / 浏览器双项 PASS | `feat/R-006-ai-workbench-p1p2`；设计文档 `docs/AI-WORKBENCH-PERSONALIZATION-DESIGN.md` | R-004 |
 
 ---
 

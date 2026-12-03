@@ -5,6 +5,7 @@
  * 「第 2 步正在跑」这种中间状态对用户信任极其重要 —— 一次安静 20 秒的等待会被当成卡死。
  */
 import { logger } from '../../lib/logger';
+import { detectIntent, runIntent } from '../memory/planner';
 import { sceneSupport, type LanguagePack } from '../lang/loader';
 import type { AgentDeps } from '../ports';
 import { AgentRunSchema, type AgentRun, type Artifact, type RunStep, type VerifyReport } from '../protocols';
@@ -63,6 +64,18 @@ export async function* runAgent(
 ): AsyncGenerator<AgentEvent> {
   const { deps, registry, scenes, langs } = runtime;
   const runId = newRunId();
+
+  // ①.5 主动提问意图（设计文档 §3.5）：规则关键词先行，命中即走工作台通道，
+  // 与每日计划共用同一份候选池 —— 你问它答，你要它给。
+  // 只拦「没显式指定场景的对话式提问」；四类之外照旧回落场景路由（自由对话）。
+  const intentProbe = (req.query ?? req.text ?? '').trim();
+  if (!req.scene && intentProbe.length >= 2 && intentProbe.length <= 120) {
+    const intent = detectIntent(intentProbe);
+    if (intent) {
+      yield* runIntent(intent, req, runtime);
+      return;
+    }
+  }
 
   // ② 路由
   const pack = langs.get(req.lang) ?? null;

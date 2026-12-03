@@ -353,3 +353,32 @@ export interface AgentAdoptResult {
     created: number;
   };
 }
+
+// ---------------------------------------------------------------------------
+// 每日计划（GET/POST /api/agent/daily-plan）—— 按需触发，当日幂等
+// ---------------------------------------------------------------------------
+
+export interface DailyPlanTask {
+  title: string;
+  /** 「为什么选它」：到期错题 / 薄弱项正确率 / 曲线降档，永远可解释 */
+  reason: string;
+  minutes: number;
+  starter: string;
+  encourage: string;
+  kind: 'due-error' | 'weak-drill' | 'curve-consolidate' | 'bootstrap';
+  ruleId?: string;
+  cardId?: string;
+}
+
+export interface DailyPlan {
+  id: string;
+  userId: string;
+  lang: string;
+  date: string;
+  goal: string;
+  intro: string;
+  tasks: DailyPlanTask[];
+  /** llm = 模型只编排了话术；rule = 模型没应答，模板兜底（选题始终是规则算的） */
+  source: 'llm' | 'rule';
+  createdAt: string;
+}

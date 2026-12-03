@@ -28,6 +28,8 @@ import { spokenUnitCount } from './adapters/units';
 import { resolveTtsFile } from './adapters/media';
 import { getAgentRuntime, reloadAgentRuntime } from './adapters/inprocess';
 import { runAgent, type AgentRequest } from './core';
+import { getDailyPlan, getOrCreateDailyPlan } from './memory/planner';
+import { recordEvent } from './memory/store';
 import { LearnerPatchSchema, type AgentRun } from './protocols';
 import { SessionOrchestrator } from './session/orchestrator';
 import type { LangCode } from './types';
@@ -288,6 +290,47 @@ agentRouter.get(
 );
 
 // ---------------------------------------------------------------------------
+// 每日计划：按需触发（设计文档 §3）—— 计划永远是用户要来的，不是系统塞的
+// ---------------------------------------------------------------------------
+
+const DailyPlanSchema = z.object({
+  lang: z.enum(['en', 'ja', 'ko']).default('en'),
+  /** YYYY-MM-DD；缺省今天 */
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  userId: z.string().max(60).default('local'),
+});
+
+/** 工作台入口卡先查这里：有计划渲染计划，没有渲染「生成」按钮 */
+agentRouter.get(
+  '/agent/daily-plan',
+  asyncHandler(async (req, res) => {
+    const raw = typeof req.query.date === 'string' ? req.query.date : '';
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : undefined;
+    res.json({ plan: getDailyPlan(scopedUserId('local'), date) });
+  }),
+);
+
+/** 当日幂等：已生成则原样返回（不重复生成、不重复消耗 LLM） */
+agentRouter.post(
+  '/agent/daily-plan',
+  asyncHandler(async (req, res) => {
+    const input = parseBody(DailyPlanSchema, req.body ?? {});
+    const runtime = getAgentRuntime();
+    const { plan, created } = await getOrCreateDailyPlan(
+      scopedUserId(input.userId),
+      input.lang as LangCode,
+      runtime.deps,
+      { date: input.date },
+    );
+    logger.info('daily plan requested', { date: plan.date, created, source: plan.source });
+    res.json({ plan, created });
+  }),
+);
+
+// ---------------------------------------------------------------------------
 // 采纳：Agent 与真实学习进度的接缝
 // ---------------------------------------------------------------------------
 
@@ -384,6 +427,21 @@ agentRouter.post(
         artifactId: input.artifactId,
         error: (err as Error).message,
       });
+    }
+
+    // 学习事件埋点（R-006）：采纳 = 完成了一次练习；补丁里新增的错因 = 显式犯错。
+    // 只在 confirm=true 记 —— 预览不该计分，与 closedLoop 的口径一致。
+    if (input.confirm) {
+      const eventUserId = scopedUserId(input.userId);
+      recordEvent(eventUserId, run.lang, 'practice.submitted', {
+        runId: run.runId,
+        artifactId: artifact.artifactId,
+        scene: run.scene,
+        ok: Boolean(run.ok),
+      });
+      if (patch && patch.added.length > 0) {
+        recordEvent(eventUserId, run.lang, 'mistake.made', { ruleIds: patch.added, runId: run.runId });
+      }
     }
 
     logger.info('agent 产物采纳', {

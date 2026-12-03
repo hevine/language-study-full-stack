@@ -40,6 +40,13 @@ export default function ArtifactView({ artifact }: { artifact: AgentArtifact }) 
       return <VideoPane data={artifact.data as ExplainVideoPayload} />;
     case 'speaking-report':
       return <SpeakingPane data={artifact.data as SpeakingReportPayload} />;
+    // —— 工作台意图产物（R-006）：plan-patch / quiz-set / reading-pack ——
+    case 'plan-patch':
+      return <PlanPane data={artifact.data as PlanPatchPayload} />;
+    case 'quiz-set':
+      return <QuizPane data={artifact.data as QuizSetPayload} />;
+    case 'reading-pack':
+      return <BriefPane data={artifact.data as ReadingPackPayload} />;
     default:
       return <GenericPane artifact={artifact} />;
   }
@@ -606,6 +613,155 @@ function GenericPane({ artifact }: { artifact: AgentArtifact }) {
         「{artifact.title}」的专用渲染器还没做，先把结构原样给你，至少可读。
       </p>
       <pre className="generic-json">{JSON.stringify(artifact.data, null, 2)}</pre>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 工作台意图产物（R-006）：每日计划 / 即兴微练 / 讲解与进度简报
+// 约定与其它渲染器一致：只读、缺字段就少显示一块、不抛错。
+// ---------------------------------------------------------------------------
+
+interface PlanPatchPayload {
+  date?: string;
+  goal?: string;
+  intro?: string;
+  source?: 'llm' | 'rule';
+  tasks?: Array<{
+    title: string;
+    reason: string;
+    minutes: number;
+    starter: string;
+    encourage: string;
+    kind?: string;
+  }>;
+}
+
+interface QuizSetPayload {
+  intro?: string;
+  note?: string;
+  items?: Array<{ title: string; question: string; hint?: string; answer?: string; reason?: string }>;
+}
+
+interface ReadingPackPayload {
+  summary?: string;
+  points?: string[];
+  sections?: Array<{ heading: string; body: string }>;
+}
+
+const PLAN_KIND_LABEL: Record<string, string> = {
+  'due-error': '到期错题',
+  'weak-drill': '薄弱项微练',
+  'curve-consolidate': '降档巩固',
+  bootstrap: '先建底档',
+};
+
+function PlanPane({ data }: { data: PlanPatchPayload }) {
+  const tasks = Array.isArray(data?.tasks) ? data.tasks : [];
+  const totalMinutes = tasks.reduce((sum, task) => sum + (task.minutes ?? 0), 0);
+
+  return (
+    <div className="diff-pane">
+      <div className="diff-score">
+        <div className="diff-score-top">
+          {data?.goal ? <span className="chip chip-accent">{data.goal}</span> : null}
+          <span className="hint">
+            {tasks.length} 项 · 约 {totalMinutes} 分钟
+          </span>
+        </div>
+      </div>
+      {data?.intro ? <p className="speak-summary">{data.intro}</p> : null}
+      {tasks.length === 0 ? (
+        <p className="hint">今天的候选池是空的 —— 先做一次批改或在复习页评几张卡，明天就有据可排了。</p>
+      ) : (
+        <ul className="diff-items">
+          {tasks.map((task, index) => (
+            <li key={`${task.title}-${index}`} className="diff-item is-style">
+              <div className="diff-item-head">
+                <span className="chip">{PLAN_KIND_LABEL[task.kind ?? ''] ?? '任务'}</span>
+                <span className="chip">{task.minutes} 分钟</span>
+              </div>
+              <div className="diff-lines">
+                <div className="diff-line is-after">
+                  <span className="diff-tag">{index + 1}</span>
+                  <span>{task.title}</span>
+                </div>
+              </div>
+              {task.reason ? <p className="diff-reason">为什么是它：{task.reason}</p> : null}
+              {task.starter ? <p className="diff-reason">{task.starter}</p> : null}
+              {task.encourage ? <p className="hint">{task.encourage}</p> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {data?.source === 'rule' ? (
+        <p className="hint">
+          这份计划是纯规则模板排的（模型这会儿没应答）—— 选题与配额本来就是规则算的，只少了句串场话。
+        </p>
+      ) : (
+        <p className="hint">任务与配额由规则引擎按你的错题调度与正确率算出，模型只负责把话说顺。</p>
+      )}
+    </div>
+  );
+}
+
+function QuizPane({ data }: { data: QuizSetPayload }) {
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return (
+    <div className="diff-pane">
+      {data?.intro ? <p className="speak-summary">{data.intro}</p> : null}
+      {items.length === 0 ? (
+        <p className="hint">现在没有能出的题 —— 先做一次批改，或在复习页评几张卡。</p>
+      ) : (
+        <ul className="diff-items">
+          {items.map((item, index) => (
+            <li key={`${item.title}-${index}`} className="diff-item is-should-fix">
+              <div className="diff-item-head">
+                <span className="chip">{index + 1}</span>
+                {item.reason ? <span className="hint">{item.reason}</span> : null}
+              </div>
+              <div className="diff-lines">
+                <div className="diff-line is-before">
+                  <span className="diff-tag">题目</span>
+                  <span>{item.question}</span>
+                </div>
+              </div>
+              {item.answer ? (
+                <details className="diff-rewrite">
+                  <summary className="btn btn-sm">看参考</summary>
+                  <div className="diff-rewrite-body">{item.answer}</div>
+                </details>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {data?.note ? <p className="hint">{data.note}</p> : null}
+    </div>
+  );
+}
+
+function BriefPane({ data }: { data: ReadingPackPayload }) {
+  const points = Array.isArray(data?.points) ? data.points : [];
+  const sections = Array.isArray(data?.sections) ? data.sections : [];
+  return (
+    <div className="diff-pane">
+      {data?.summary ? <p className="speak-summary">{data.summary}</p> : null}
+      {points.length > 0 ? (
+        <ul className="hints">
+          {points.map((point, index) => (
+            <li key={index}>{point}</li>
+          ))}
+        </ul>
+      ) : null}
+      {sections.map((section, index) => (
+        <div key={index} className="speak-advice">
+          <span className="speak-advice-title">{section.heading}</span>
+          <p className="hint" style={{ whiteSpace: 'pre-line' }}>
+            {section.body}
+          </p>
+        </div>
+      ))}
     </div>
   );
 }

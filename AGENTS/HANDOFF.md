@@ -54,6 +54,41 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 
 ---
 
+### [R-006] AI 工作台个性化 P1+P2（事件地基 + 每日计划 + 四类意图）
+- 状态：已交付（待验收）
+- 上游：用户（方案定稿 `docs/AI-WORKBENCH-PERSONALIZATION-DESIGN.md`）→ 下游：Trae（已完成；P3 记忆蒸馏未开工）
+- 分支 / 工作区：`feat/R-006-ai-workbench-p1p2`
+
+- **契约**
+  - 范围（P1）：
+    1. 迁移 `020_agent_memory.sql`：`learning_events`（append-only 事实源）、`user_profiles`（聚合画像，可重建）、`daily_plans`（user+date 唯一）、`agent_sessions`（会话落库）
+    2. 埋点：采纳 → `practice.submitted`/`mistake.made`；loop 评分 → `item.reviewed`（与 `loop_card_events` 同事务）；会话收尾 → `session.completed`；计划生成 → `plan.generated`
+    3. 会话落库：内存 Map 双写 SQLite，重启后未过期（2h 滑动 TTL）会话从库恢复，enqueue/run 照常
+  - 范围（P2）：
+    1. 候选池独立化（`agent/memory/planner.ts`）：到期错题（loop_cards 调度态）/薄弱项（acc<0.65 且 n≥5，EMA 半衰期 14 天）/曲线降档/bootstrap，每日计划与对话练习共用
+    2. `GET/POST /api/agent/daily-plan`：按需触发、当日幂等（二次调用 created=false 不重复消耗 LLM）；LLM 只编排话术，选题配额规则算；LLM 空应答老实标 source=rule
+    3. 意图路由四类：plan/practice/explain/progress，规则关键词命中即走工作台通道，产出既有产物类型（plan-patch/quiz-set/reading-pack）；未命中回落原场景路由
+    4. AgentStudio「今日计划」卡：未生成显示入口卡（生成按钮），已生成渲染计划（每项带「为什么是它」）
+  - 边界：P3 记忆蒸馏未做；新知推进候选未做（缺大纲覆盖度数据）；未上 LLM 小分类（关键词未命中即回落）
+- **工程决策**（与设计文档的两处偏差，均为增量演进取向）
+  1. 错题 FSRS 不建重复表：`loop_cards` 已带 ease/interval/reps/lapses/due_date 与 mastered 升降级，候选池直接读它
+  2. 意图检测放内核 `runAgent` 场景路由之前：`/agent/run` 与会话 enqueue 两条通道自动同时生效（设计文档原定在 orchestrator 路由）
+- **交付物**
+  - 改动文件（10 个 + 迁移）：`server/src/db/migrations/020_agent_memory.sql`（新增）、`server/src/agent/memory/store.ts`（新增）、`server/src/agent/memory/planner.ts`（新增）、`server/src/agent/core/index.ts`、`server/src/agent/session/orchestrator.ts`、`server/src/agent/routes.ts`、`server/src/loop/store.ts`、`web/src/api.ts`、`web/src/agentTypes.ts`、`web/src/components/agent/ArtifactView.tsx`、`web/src/pages/AgentStudio.tsx`
+  - 证据：
+    - `npm run typecheck` 0 错误；`npm test` 17/17；`npm run build` 成功（1.36s）
+    - 迁移 020 已应用（schema_migrations 可查），四张新表存在
+    - POST /agent/daily-plan 首次 created=true，二次 created=false 同 id（幂等）
+    - 四类意图经 /agent/run/sync 全部走通：plan→plan-patch、practice→quiz-set、progress→reading-pack（空数据诚实回答）、explain→reading-pack（LLM 明说「这块我还没有你的记录」）
+    - 会话重启恢复：重启 waiyu-api 后对落库 session 执行 run 正常完成，任务状态回写，`session.completed` 事件可查
+    - 浏览器验收 PASS：`#/studio` 今日计划卡完整渲染；composer 输入「我最近学得怎么样？」→ 执行完成，产物「学习进度」简报正常显示（Lingua CI 4/5，G1 结构通过）
+- **备注**
+  - 即兴微任务（quiz-set）P2 是「任务清单 + 引导问题」形态；作答回流走既有学习闭环复习页评分（评分即 `item.reviewed` 事件）
+  - `item.reviewed` 埋点与评分同事务，代码路径已验（typecheck + 同写法事件已验证）；当日无到期卡未做真实评分回归
+  - 计划完成率进画像、记忆面板（§5.3）留 P3
+
+---
+
 ### [R-005] 手绘 favicon（浏览器标签页图标）
 - 状态：已交付（待验收）
 - 上游：用户 → 下游：Trae（已完成）
