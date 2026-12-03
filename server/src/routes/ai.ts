@@ -6,6 +6,7 @@ import { todayISO } from '../lib/date';
 import { getActivePlan, getDayByDate } from '../repositories/plans';
 import { ensureExamTasks } from '../services/examTasks';
 import { AI_KINDS, aiBankList, aiRemove, aiStats, generateForTask, isAiKind } from '../services/aiGen';
+import { annotateSentences } from '../services/sentenceNotes';
 import { llmStatus } from '../services/llm';
 
 export const aiRouter = Router();
@@ -15,6 +16,12 @@ const GenerateInput = z.object({
   date: z.string().min(1).optional(),
   /** true = 忽略 5 分钟缓存，强制再生成一批（会真的消耗 token） */
   fresh: z.boolean().optional(),
+});
+
+/** 长难句译文标注入参：句子列表由前端从任务详情里原样带回 */
+const SentenceNotesInput = z.object({
+  language: z.enum(['en', 'ja', 'ko']),
+  sentences: z.array(z.string().min(2).max(600)).min(1).max(12),
 });
 
 /** 任务页「AI 加练」：按今日任务由用户手动触发生成，结果落本地题库 */
@@ -41,6 +48,16 @@ aiRouter.post(
       taskTitle: task.title,
       supportedKinds: AI_KINDS,
     });
+  }),
+);
+
+/** 长难句译文标注：按句子内容哈希永久缓存，同一批句子只有第一次消耗 token */
+aiRouter.post(
+  '/ai/sentence-notes',
+  asyncHandler(async (req, res) => {
+    const input = parseBody(SentenceNotesInput, req.body ?? {});
+    const result = await annotateSentences(input.language, input.sentences);
+    res.json(result);
   }),
 );
 

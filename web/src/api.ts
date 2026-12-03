@@ -772,6 +772,17 @@ export const api = {
 
   aiStats: () => request<AiStats>('/ai/stats'),
 
+  /**
+   * 长难句译文标注：按句子内容哈希在服务端永久缓存，同一批句子只有第一次消耗 token。
+   * 失败不自动重试（retries=0），避免模型侧已成功时把 token 烧两遍。
+   */
+  sentenceNotes: (language: 'en' | 'ja' | 'ko', sentences: string[]) =>
+    request<import('./types').SentenceNotesResponse>(
+      '/ai/sentence-notes',
+      { method: 'POST', body: JSON.stringify({ language, sentences }) },
+      0,
+    ),
+
   aiBank: (params: { language?: string; kind?: string; limit?: number } = {}) => {
     const query = new URLSearchParams();
     if (params.language) query.set('language', params.language);

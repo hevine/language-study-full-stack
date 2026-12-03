@@ -418,7 +418,7 @@ export async function buildTaskDetail(
                 translation: null,
                 tips: [] as string[],
               })),
-              note: `句子取自${materialSourceLabel(ctx)}，先划主干再回译；译文可以在原书对照段落里找。`,
+              note: `句子取自${materialSourceLabel(ctx)}；译文与拆解提示由 AI 自动标注（只标一次，之后不耗 token），可对照原书核对。`,
             },
           },
         };

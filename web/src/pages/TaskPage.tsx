@@ -146,6 +146,11 @@ export default function TaskPage() {
   const [brief, setBrief] = useState<DayResponse | null>(null);
   /** 精读页签：material=材料与题目，explain=解题答疑视频（全宽独立页签） */
   const [readingTab, setReadingTab] = useState<'material' | 'explain'>('material');
+  /** 长难句译文标注：教材来源的句子服务端不带译文，详情就绪后自动补一次，按句子内容缓存 */
+  const [notes, setNotes] = useState<Record<string, { translation: string; tips: string[] }>>({});
+  const [notesPhase, setNotesPhase] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [notesError, setNotesError] = useState<string | null>(null);
+  const [notesAttempt, setNotesAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -164,6 +169,47 @@ export default function TaskPage() {
       alive = false;
     };
   }, [date, taskId, language]);
+
+  /** 教材来源的长难句没有自带译文：只把缺译文的句子发给 AI 标注，成功后按句合并回列表 */
+  useEffect(() => {
+    if (data?.detail.kind !== 'grammar') {
+      setNotesPhase('idle');
+      return;
+    }
+    const missing = data.detail.payload.sentences
+      .filter((s) => !s.translation && !notes[s.text])
+      .map((s) => s.text);
+    if (missing.length === 0) {
+      setNotesPhase('ready');
+      return;
+    }
+    let alive = true;
+    setNotesPhase('loading');
+    setNotesError(null);
+    api
+      .sentenceNotes(language, missing)
+      .then((result) => {
+        if (!alive) return;
+        setNotes((prev) => {
+          const next = { ...prev };
+          for (const item of result.items) {
+            if (item.translation) next[item.text] = { translation: item.translation, tips: item.tips };
+          }
+          return next;
+        });
+        setNotesPhase('ready');
+      })
+      .catch((err: Error) => {
+        if (!alive) return;
+        setNotesPhase('error');
+        setNotesError(err.message);
+      });
+    return () => {
+      alive = false;
+    };
+    // notes 刻意不进依赖：合并结果不应重新触发请求；手动重试由 notesAttempt 驱动
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, language, notesAttempt]);
 
   /** 换一篇：清掉当日缓存材料，让大模型按当日考纲重新生成，再刷新详情 */
   /** 材料准备期间：本地拉一份当日概要（只用于知道这项任务是什么类型，秒回不耗 token），并按半秒计一次已等待时长 */
@@ -504,7 +550,24 @@ export default function TaskPage() {
           <div className="hint" style={{ marginBottom: 10 }}>
             边听边学：先放整段磨耳朵，再逐句听——听的时候自己先划主干，再看语法提示与译文对照。
           </div>
-          <ReadingPlayer segments={detail.payload.sentences} language={plan.language} scene="sentence" />
+          {notesPhase === 'loading' ? (
+            <div className="hint" style={{ marginBottom: 10 }}>✦ 正在为教材句子补译文与拆解提示…</div>
+          ) : null}
+          {notesPhase === 'error' && notesError ? (
+            <div className="row" style={{ marginBottom: 10, alignItems: 'center' }}>
+              <span className="hint">译文没拿到：{notesError}</span>
+              <button className="btn btn-sm" onClick={() => setNotesAttempt((n) => n + 1)}>
+                重试
+              </button>
+            </div>
+          ) : null}
+          <ReadingPlayer
+            segments={detail.payload.sentences.map((s) =>
+              notes[s.text] ? { ...s, ...notes[s.text] } : s,
+            )}
+            language={plan.language}
+            scene="sentence"
+          />
         </SectionCard>
       ) : null}
 
