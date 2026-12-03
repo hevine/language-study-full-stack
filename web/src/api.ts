@@ -772,6 +772,28 @@ export const api = {
 
   aiStats: () => request<AiStats>('/ai/stats'),
 
+  /** 资源包：录入/校正（改总额会重置余量估算基点）/删除 */
+  addPack: (input: { label: string; model?: string; initialTokens: number; expiresAt: string; note?: string }) =>
+    request<{ pack: import('./types').LlmPack; llm: import('./types').SettingsResponse['llm'] }>(
+      '/settings/packs',
+      { method: 'POST', body: JSON.stringify(input) },
+      0,
+    ),
+
+  updatePack: (id: string, patch: Partial<{ label: string; model: string; initialTokens: number; expiresAt: string; note: string; enabled: boolean }>) =>
+    request<{ pack: import('./types').LlmPack; llm: import('./types').SettingsResponse['llm'] }>(
+      `/settings/packs/${id}`,
+      { method: 'PUT', body: JSON.stringify(patch) },
+      0,
+    ),
+
+  deletePack: (id: string) =>
+    request<{ ok: boolean; llm: import('./types').SettingsResponse['llm'] }>(
+      `/settings/packs/${id}`,
+      { method: 'DELETE' },
+      0,
+    ),
+
   /**
    * 长难句译文标注：按句子内容哈希在服务端永久缓存，同一批句子只有第一次消耗 token。
    * 失败不自动重试（retries=0），避免模型侧已成功时把 token 烧两遍。

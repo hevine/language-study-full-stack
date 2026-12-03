@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { env } from '../config/env';
 import { providerById, providerForBaseUrl } from '../content/llmProviders';
 import { db } from '../db';
+import { urgentExpiryMs } from './llmPacks';
 import { logger } from '../lib/logger';
 import { fingerprintSecret, maskSecret, openSecret, sealSecret } from '../lib/secret';
 import { getSetting, setSetting } from '../repositories/misc';
@@ -272,7 +273,12 @@ export function poolCandidates(): PoolCandidate[] {
   const envKey = envCandidate();
   if (envKey) candidates.push(envKey);
 
-  return candidates;
+  // 精妙用额：快到期且还有余量的资源包，其覆盖的线路排到最前（不用完就作废先烧）。
+  // 稳定排序——没有紧迫包的线路保持用户排好的优先级不动。
+  return candidates
+    .map((candidate, index) => ({ candidate, index, urgent: urgentExpiryMs(candidate.model) }))
+    .sort((a, b) => a.urgent - b.urgent || a.index - b.index)
+    .map((item) => item.candidate);
 }
 
 /** 按 id 取一条线路的明文配置（测试连接、拉模型列表时用，不受冷却影响） */
