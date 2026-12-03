@@ -44,6 +44,11 @@
 | R-013 | 多平台池 P4：治理台 provider 注册表（统一 Key 加密落盘）+ 平台 tab + 全模态测通 + unit/modality 字段 + 火山方舟/百炼/腾讯位数据录入 | Trae | 已验收 | SPEC：`docs/POOL-MULTI-PROVIDER-DESIGN.md` §8 P4——①面板四个平台 tab（腾讯为预留空位）；②方舟/百炼按 §6 清单录入（LLM 2×50万/5×1M、向量 3×50万、图像 2×50张、TTS/ASR 字符·分钟·小时多单位，到期 2027-06-03/2027-02-04）；③统一 Key 加密落盘（v1: 密文、明文不进 git）；④llm 测通实测通、tts/asr 探针消耗≤声明代价、image/3d 默认不真调用；⑤go test 全绿，chat dispatch 行为与 P1 完全一致 | `feat/P4-multi-provider` @ `116dcfd`，**用户验收后合入 lingua-ops main @ `e47f2cb`**（连同 P0 调度排序修复；未 push 远端）。证据：面板 6 tab 浏览器 3 项 PASS；§6+tokenHub 录入 34 线路/32 包全成；统一 Key 密文落盘且重启保持（三平台 Key 均已由用户面板录入）；智谱/方舟/百炼 llm 测通实测 200；方舟语音探针按官方 openspeech 格式实测（结论：语音需独立专属 Key，见 SPEC §6 补充）；dispatch 语义与 P1 一致（非 llm 排除、非 token 观测不扣）；go test 全绿 | R-012 |
 | R-014 | 多平台池 P5：baodian 语音接入（TTS/ASR 可选火山云端线路、走池扣 char/second 额度、unit 上报） | Trae | 待认领 | SPEC §7/§8 P5——①baodian 用火山 TTS 合成真实音频、ASR 转写真实录音；②面板观测到字符/秒数扣减（观测转自动扣）；③云端失败回落 edge-tts/local-asr | `feat/P5-voice-pool` | R-013 |
 | R-015 | 多平台池 P6：languageTV 语音接入 + 文档收口 | Trae | 待认领 | SPEC §8 P6——TV 一次真实语音调用落账（project=languageTV）；README/文档更新多平台用法 | 待排 | R-014 |
+| B-001 | 长难句译文预生成：遍历全部教材单元（多用户归属）用 materialSentences 同款切句 → 直调 annotateSentences 写 ai_gen_runs 永久缓存 | Trae | 进行中 | ①三语 366 批全覆盖（有句单元），重跑全程 cached=true、0 token；②抽查打开对应单元语法任务卡译文秒开；③汇总消耗 tokens 与失败清单 | `feat/B-001-sentence-notes-pregen` | R-008 |
+| B-002 | EN 分级词取词池修复：95 个「缺 enhanced 但已有精讲四件套」的词被 pickEnEntries 过滤条件误排除，改为增强层或精讲词库任一覆盖即入池（0 token 代码修复） | Trae | 待验收 | ①typecheck/test 全绿；②跨 5 档位多 seed 取词 600 条 0 空卡；③取词样本含原被排除的精讲词（实测 43/95 入样）；④不生成重复内容、不烧 token | `feat/B-002-en-enhanced` | — |
+| B-003 | 通用批跑器 runTasks：读 tasks JSONL → 并发/限流调 chatJson → 结果 JSONL，断点续跑、失败记账 | Trae | 待认领 | ①中断重跑不重复消耗（跳过已有 id）；②失败记账不中断；③实时输出 token 累计与当前线路 | `scripts/batch/runTasks.ts` | B-002 |
+| B-004 | 知识点补题·英语：buildQuestionTasks --lang en → runTasks → importQuestions（三条硬规则照旧） | Trae | 待认领 | ①en 挂题知识点 17 → ≥800；②抽 20 题人工过质量关；③练习页能取到新题 | `feat/B-004-en-questions` | B-003 |
+| B-005 | 知识点补题·日/韩（预算主力 ~15M tokens）：同管线，ko 优先（挂题率 1.1%）；12-05 到期包耗尽自动停线，不足按 exam_weight 截断 | Trae | 待认领 | ①ko 挂题 ≥2000、ja 挂题 ≥3000；②拒绝率 ≤30% 且不合格题全部记账 | `feat/B-005-jako-questions` | B-004 |
 
 ---
 

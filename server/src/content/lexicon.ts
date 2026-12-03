@@ -437,9 +437,17 @@ function gradedToEntry(word: import('./toeflGraded').GradedWord): LexEntry {
   };
 }
 
+let richTermsCache: Set<string> | null = null;
+
+/** 精讲词库的词形集合：这些词即使没进增强层，也有完整四件套，不该被取词池排除 */
+function richTerms(): Set<string> {
+  if (!richTermsCache) richTermsCache = new Set(TOEFL_WORDS.map((word) => word.term.toLowerCase()));
+  return richTermsCache;
+}
+
 /**
  * 英语取词：从分级词表里按档位轮转取未被学过的词。
- * 只出「有中文释义」的词（还剩 95 个待补，出了也是空卡）；
+ * 只出「有中文释义」的词：增强层或精讲词库任一覆盖即可（精讲词不进增强层也算齐）；
  * 没有可出的词时宁可少给，也不拿已学过的词假装新词。
  */
 function pickEnEntries(options: {
@@ -455,7 +463,7 @@ function pickEnEntries(options: {
   for (const grade of grades) {
     const pool = listGradedWords({ level: grade })
       .filter((word) => !(exclude?.has(word.term) ?? false))
-      .filter((word) => Boolean(enhancedOf(word.code)?.cn))
+      .filter((word) => Boolean(enhancedOf(word.code)?.cn) || richTerms().has(word.term.toLowerCase()))
       .sort((a, b) => hash(seed + a.term) - hash(seed + b.term));
     buckets.set(grade, pool);
   }
