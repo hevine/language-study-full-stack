@@ -646,7 +646,29 @@ export interface SettingsResponse {
     };
     providers: LlmProviderOption[];
     keys: LlmPoolKey[];
+    /** 资源包：账户级 token 赠款/购买包，余量为按本系统消耗估算的预计值 */
+    packs: LlmPack[];
   };
+}
+
+export interface LlmPack {
+  id: string;
+  label: string;
+  /** 适用模型；'*' 表示所有按 token 计费的基础模型 */
+  model: string;
+  initialTokens: number;
+  expiresAt: string;
+  snapshotAt: string;
+  note: string | null;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+  usedTokens: number;
+  remainingTokens: number;
+  daysLeft: number;
+  expired: boolean;
+  /** 有余量且 14 天内到期，其覆盖的线路会优先参与轮换 */
+  urgent: boolean;
 }
 
 /* ---------- 写作 / 口语批改 ---------- */

@@ -14,6 +14,7 @@ import { THEMES, themeById } from '@waiyubaodian/ui-kit/theme';
 import type {
   AsrPoolKey,
   LlmKeyStatus,
+  LlmPack,
   LlmPoolKey,
   LlmProviderOption,
   LocalAsrStatus,
@@ -75,6 +76,11 @@ function hostOf(url: string): string {
   } catch {
     return url.replace(/^https?:\/\//, '').split('/')[0];
   }
+}
+
+/** token 数用千分位：5,000,000 比 5000000 好读 */
+function fmtInt(value: number): string {
+  return Math.round(value).toLocaleString('en-US');
 }
 
 /** 本地兜底线路（跑在本机的 SenseVoice）：不需要 Key，由应用按需拉起服务 */
@@ -192,6 +198,16 @@ export default function SettingsPage() {
   const [now, setNow] = useState(Date.now());
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editKeyValue, setEditKeyValue] = useState('');
+
+  /* 资源包：录入表单 + 余量校正编辑 */
+  const [packAdding, setPackAdding] = useState(false);
+  const [packLabel, setPackLabel] = useState('');
+  const [packModel, setPackModel] = useState('*');
+  const [packTokens, setPackTokens] = useState('');
+  const [packExpiry, setPackExpiry] = useState('');
+  const [busyPack, setBusyPack] = useState<string | null>(null);
+  const [packEditId, setPackEditId] = useState<string | null>(null);
+  const [packEditTokens, setPackEditTokens] = useState('');
 
   /* 语音识别（录音转写）号池 */
   const [asrAdding, setAsrAdding] = useState(false);
@@ -350,6 +366,7 @@ export default function SettingsPage() {
   };
 
   const keys = settings?.llm.keys ?? [];
+  const packs = settings?.llm.packs ?? [];
   const asrKeys = settings?.asr?.keys ?? [];
   const asrCooling = asrKeys.some((key) => key.status === 'cooling' || key.status === 'exhausted' || key.status === 'invalid');
   const cooling = keys.some((key) => key.status === 'cooling' || key.status === 'exhausted' || key.status === 'invalid');
@@ -600,6 +617,82 @@ export default function SettingsPage() {
     await api.archivePlan(plan.id);
     await reload();
     navigate('/setup');
+  };
+
+  /* ---------- 资源包 ---------- */
+
+  const addPackLine = async () => {
+    const tokens = Number(packTokens.replace(/[^\d]/g, ''));
+    if (!packLabel.trim() || !tokens || !packExpiry.trim()) {
+      setMessage({ tone: 'danger', text: '包名、总额（token 数）与到期日期都要填。' });
+      return;
+    }
+    setBusyPack('new');
+    setMessage(null);
+    try {
+      const result = await api.addPack({
+        label: packLabel.trim(),
+        model: packModel.trim() === '*' ? undefined : packModel.trim(),
+        initialTokens: tokens,
+        expiresAt: packExpiry.trim(),
+      });
+      apply(result.llm);
+      setPackLabel('');
+      setPackTokens('');
+      setPackExpiry('');
+      setPackAdding(false);
+      setMessage({ tone: 'teal', text: `资源包「${result.pack.label}」已入池：余量按本系统消耗估算，快到期的包会优先被调度消耗。` });
+    } catch (err) {
+      setMessage({ tone: 'danger', text: (err as Error).message });
+    } finally {
+      setBusyPack(null);
+    }
+  };
+
+  const correctPack = async (pack: LlmPack) => {
+    const tokens = Number(packEditTokens.replace(/[^\d]/g, ''));
+    if (!tokens) {
+      setMessage({ tone: 'danger', text: '把控制台里的当前余量填进来（纯数字）。' });
+      return;
+    }
+    setBusyPack(pack.id);
+    try {
+      const result = await api.updatePack(pack.id, { initialTokens: tokens });
+      apply(result.llm);
+      setPackEditId(null);
+      setPackEditTokens('');
+      setMessage({ tone: 'teal', text: `「${pack.label}」已按控制台余量重新对齐，之后的消耗从这里往下扣。` });
+    } catch (err) {
+      setMessage({ tone: 'danger', text: (err as Error).message });
+    } finally {
+      setBusyPack(null);
+    }
+  };
+
+  const togglePack = async (pack: LlmPack) => {
+    setBusyPack(pack.id);
+    try {
+      const result = await api.updatePack(pack.id, { enabled: !pack.enabled });
+      apply(result.llm);
+    } catch (err) {
+      setMessage({ tone: 'danger', text: (err as Error).message });
+    } finally {
+      setBusyPack(null);
+    }
+  };
+
+  const removePack = async (pack: LlmPack) => {
+    if (!window.confirm(`删除资源包「${pack.label}」？只删记录，不影响平台账户。`)) return;
+    setBusyPack(pack.id);
+    try {
+      const result = await api.deletePack(pack.id);
+      apply(result.llm);
+      setMessage({ tone: 'teal', text: '资源包已删除。' });
+    } catch (err) {
+      setMessage({ tone: 'danger', text: (err as Error).message });
+    } finally {
+      setBusyPack(null);
+    }
   };
 
   if (!settings) return <Loading text="读取设置…" />;
@@ -955,6 +1048,155 @@ export default function SettingsPage() {
                     {testing ? '测试中…' : '先测一下'}
                   </button>
                   <span className="hint">保存后立刻参与轮换，排在队尾。</span>
+                </div>
+              </div>
+            )}
+          </SectionCard>
+
+          <SectionCard
+            title="资源包 · 余量与到期"
+            extra={<span className="hint">预计余量按本系统真实消耗估算，平台控制台为准 · 快过期的包优先消耗</span>}
+          >
+            {packs.length === 0 ? (
+              <div className="key-empty">
+                还没有登记资源包。把平台送 / 买的 token 包录进来，就能看到预计余量与到期倒计时，并在到期前优先把它们用掉。
+              </div>
+            ) : (
+              <div className="key-list">
+                {packs.map((pack) => {
+                  const busy = busyPack === pack.id;
+                  const pct =
+                    pack.initialTokens > 0
+                      ? Math.max(0, Math.min(100, Math.round((pack.remainingTokens / pack.initialTokens) * 100)))
+                      : 0;
+                  return (
+                    <div className={`key-row${pack.enabled ? '' : ' is-off'}`} key={pack.id}>
+                      <div className="key-main">
+                        <div className="key-title">
+                          <span className="key-label">{pack.label}</span>
+                          <code>{pack.model === '*' ? '所有基础模型' : pack.model}</code>
+                          {pack.urgent ? <span className="key-tag">快到期 · 优先消耗</span> : null}
+                          {pack.expired ? <span className="key-tag">已过期</span> : null}
+                          {!pack.enabled ? <span className="key-tag">已停用</span> : null}
+                        </div>
+
+                        <div className="key-meta">
+                          <span>
+                            预计余量 <strong>{fmtInt(pack.remainingTokens)}</strong> / {fmtInt(pack.initialTokens)}
+                          </span>
+                          <span>已消耗约 {fmtInt(pack.usedTokens)}</span>
+                          <span className={pack.expired || pack.daysLeft <= 3 ? 'key-error' : undefined}>
+                            {pack.expiresAt.slice(0, 10)} 到期 · {pack.expired ? '已过期' : `剩 ${pack.daysLeft} 天`}
+                          </span>
+                        </div>
+
+                        <div className="prepare-bar" style={{ maxWidth: 420, marginTop: 6 }}>
+                          <span style={{ width: `${pct}%` }} />
+                        </div>
+
+                        {packEditId === pack.id ? (
+                          <div className="key-edit" style={{ marginTop: 8 }}>
+                            <Field
+                              placeholder="填控制台里的当前余量（纯数字）"
+                              value={packEditTokens}
+                              onChange={setPackEditTokens}
+                              block
+                            />
+                            <button className="btn btn-sm btn-primary" onClick={() => correctPack(pack)} disabled={busy}>
+                              对齐
+                            </button>
+                            <button
+                              className="btn btn-sm btn-ghost"
+                              onClick={() => {
+                                setPackEditId(null);
+                                setPackEditTokens('');
+                              }}
+                            >
+                              取消
+                            </button>
+                          </div>
+                        ) : null}
+
+                        <div className="key-actions" style={{ marginTop: 8 }}>
+                          <button
+                            className="btn btn-xs"
+                            onClick={() => {
+                              setPackEditId(pack.id);
+                              setPackEditTokens(String(pack.remainingTokens));
+                            }}
+                          >
+                            校正余量
+                          </button>
+                          <button className="btn btn-xs" onClick={() => togglePack(pack)} disabled={busy}>
+                            {pack.enabled ? '停用' : '启用'}
+                          </button>
+                          <button className="btn btn-xs btn-danger-ghost" onClick={() => removePack(pack)} disabled={busy}>
+                            删除
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {!packAdding ? (
+              <button
+                className="btn btn-block"
+                style={{ marginTop: 12 }}
+                onClick={() => {
+                  setPackAdding(true);
+                  setMessage(null);
+                }}
+              >
+                + 登记一个资源包
+              </button>
+            ) : (
+              <div className="key-form">
+                <div className="key-form-head">
+                  <strong>登记资源包</strong>
+                  <button className="btn btn-xs btn-ghost" onClick={() => setPackAdding(false)}>
+                    收起
+                  </button>
+                </div>
+
+                <Field
+                  label="包名"
+                  placeholder="例如：新用户礼包 500 万"
+                  value={packLabel}
+                  onChange={setPackLabel}
+                  block
+                />
+                <Field
+                  label="适用模型"
+                  placeholder="留空 = 所有按 token 计费的基础模型"
+                  value={packModel === '*' ? '' : packModel}
+                  onChange={(value) => setPackModel(value.trim() || '*')}
+                  hint="填 glm-5.3-flash 这类模型名，只在该模型的线路上生效；留空表示全模型通用。"
+                  block
+                />
+                <Field
+                  label="总额（tokens）"
+                  placeholder="5000000"
+                  value={packTokens}
+                  onChange={setPackTokens}
+                  hint="从平台控制台抄当前余量即可，之后随时可校正。"
+                  block
+                />
+                <Field
+                  label="到期日期"
+                  placeholder="2026-12-05"
+                  value={packExpiry}
+                  onChange={setPackExpiry}
+                  hint="填日期即可，按当天最后一秒算。"
+                  block
+                />
+                <div className="row">
+                  <button className="btn btn-primary" onClick={addPackLine} disabled={busyPack === 'new'}>
+                    {busyPack === 'new' ? '保存中…' : '入池'}
+                  </button>
+                  <span className="hint">入池后立即参与「快过期先消耗」调度。</span>
                 </div>
               </div>
             )}

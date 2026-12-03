@@ -42,6 +42,7 @@ import {
   resetAsrPoolKey,
   updateAsrPoolKey,
 } from '../services/asrPool';
+import { addPack, deletePack, listPackViews, updatePack } from '../services/llmPacks';
 
 export const settingsRouter = Router();
 
@@ -115,6 +116,8 @@ function readLlmSettings() {
     },
     providers: LLM_PROVIDERS.filter((provider) => provider.id !== 'custom').map(providerPayload),
     keys,
+    // 资源包：余量是按本系统真实消耗估算的「预计值」，控制台才是权威
+    packs: listPackViews(),
   };
 }
 
@@ -401,6 +404,57 @@ settingsRouter.post(
     if (req.params.id === 'env') throw new ConfigError('环境变量里的 Key 不需要恢复');
     resetPoolKey(req.params.id);
     res.json({ ok: true, llm: readLlmSettings() });
+  }),
+);
+
+/** 资源包：账户级 token 赠款/购买包，只记模型范围 + 总额快照 + 到期，余量按真实消耗估算 */
+const PackInput = z.object({
+  label: z.string().min(1).max(60),
+  /** 模型名；'*' 表示所有按 token 计费的基础模型 */
+  model: z.string().max(120).optional(),
+  initialTokens: z.number().int().min(1).max(1_000_000_000_000),
+  expiresAt: z.string().min(8).max(40),
+  note: z.string().max(200).optional().nullable(),
+  enabled: z.boolean().optional(),
+});
+
+const PackPatch = PackInput.partial();
+
+settingsRouter.post(
+  '/settings/packs',
+  asyncHandler(async (req, res) => {
+    const body = parseBody(PackInput, req.body);
+    try {
+      const pack = addPack({ ...body, model: body.model ?? '*' });
+      res.json({ pack, llm: readLlmSettings() });
+    } catch (err) {
+      if (/不存在|请填写|要填|过期|格式不对/.test((err as Error).message)) throw new ConfigError((err as Error).message);
+      throw err;
+    }
+  }),
+);
+
+settingsRouter.put(
+  '/settings/packs/:id',
+  asyncHandler(async (req, res) => {
+    const body = parseBody(PackPatch, req.body);
+    try {
+      const pack = updatePack(req.params.id, body);
+      res.json({ pack, llm: readLlmSettings() });
+    } catch (err) {
+      if (/不存在/.test((err as Error).message)) throw new NotFoundError((err as Error).message);
+      if (/请填写|要填|过期|格式不对/.test((err as Error).message)) throw new ConfigError((err as Error).message);
+      throw err;
+    }
+  }),
+);
+
+settingsRouter.delete(
+  '/settings/packs/:id',
+  asyncHandler(async (req, res) => {
+    const ok = deletePack(req.params.id);
+    if (!ok) throw new NotFoundError('这个资源包不存在');
+    res.json({ ok, llm: readLlmSettings() });
   }),
 );
 
