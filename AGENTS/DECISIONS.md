@@ -71,6 +71,15 @@
 - 教训（R-002 回归）：业务路由是自前缀式挂载到 /api 根，router 级 `use` 守卫会看到所有路径的请求——settings 写门禁未按路径收窄，多用户形态误拦学生全部业务写操作（本次 M-2 验证时暴露，已修复：守卫先判 `req.path.startsWith('/settings')`）。**教训：自前缀路由器上加 router 级中间件必须先做路径判断；e2e 验收必须覆盖挂载点之后的其他路由族**
 - 影响面：`agent/session/{types,orchestrator}.ts`、`agent/routes.ts`、`electron/main.ts`、`services/agentAudio.ts`、`auth/requestScope.ts`、`middleware/auth.ts`、`routes/index.ts`、`routes/settings.ts`
 
+### D-006 模型池治理化：数据与调度收敛到 lingua-ops，接入采用协同模式（B）
+- 日期：2026-12-03
+- 状态：生效
+- 背景：模型池（线路/Key 轮换/资源包）内嵌于本项目，languageTV 也要用；用户要求收敛到服务治理台（lingua-ops）统一维护，并增加 token 观测（ECharts）。跨语言（Go 治理台 / TS 应用）决定只能走服务边界
+- 决策：①池的数据权威与调度算法移到 lingua-ops `internal/pool`（线路/资源包/项目注册 + dispatch/usage/failure API + ECharts 观测页）；②接入用**协同模式**：治理台发有序候选租约、收用量/失败上报，**调用热路径不经过治理台**（SSE/重试/能力匹配留在各项目 TS 内）；③网关代理保留为后续纯加法演进项；④本项目改造用 `POOL_REMOTE_URL` flag 灰度（默认关→双跑对账→默认开→本地池冻结为离线兜底，P3 摘除面板编辑实现单写者）；⑤资源包补 provider 维度（修通用包跨平台误停隐患）、usage 补 project/kind 维度（项目与用途两个观测轴）
+- 理由：Go 重建调用环细节（SSE 透传、截断加预算重试、超时语义）风险高且治理台成单点；协同模式下治理台故障仅影响「换线」，应用回落本地缓存/本地池，正在跑的生成不受影响；统计上报点收敛在 `chatJson` 单一出口，失真可控
+- 代价：统计靠上报（尽力而为 + 对账脚本兜底）；两项目都要接入改造（TV 为新接入）；Key 明文过本机回环响应体（治理台仅监听 127.0.0.1 + 项目 Bearer，信任边界与 D-003/D-004 一致）；TS→Go 算法移植需逐项对拍（调度排序/停线规则/余量分摊/冷却/能力画像）
+- 影响面：SPEC 见 [docs/POOL-GOVERNANCE-DESIGN.md](../docs/POOL-GOVERNANCE-DESIGN.md)；分期 P0（lingua-ops 池模块+迁移）→ P1（本项目 poolRemote 接入+双跑）→ P2（默认切换+TV 接入）→ P3（摘除面板编辑）；`server/src/services/{keyPool,llmPacks,llm}.ts`、`routes/settings.ts`、`web/src/pages/Settings.tsx`
+
 ---
 
 ## 决策清单
@@ -84,3 +93,4 @@
 | D-003 | 设置写操作 admin 门禁 + 上游 baseUrl 校验（边界锚定 AUTH_REQUIRED） | 生效 |
 | D-004 | AUTH_REQUIRED=auto 跟随监听面，回环游客/对外强制登录 | 生效 |
 | D-005 | Agent 会话/录音按创建者归属（越权一律 404）+ 无效令牌降级打标、业务写 401 | 生效 |
+| D-006 | 模型池治理化：收敛 lingua-ops、协同模式接入、POOL_REMOTE_URL 灰度 | 生效 |
