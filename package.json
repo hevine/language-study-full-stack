@@ -35,6 +35,8 @@
     "import:jlpt": "tsx scripts/importJlptGraded.ts",
     "check:ai": "tsx scripts/aiCheck.ts",
     "check:pool": "tsx scripts/poolCheck.ts",
+    "check:pool-remote": "tsx scripts/poolRemoteCheck.ts",
+    "reconcile:pool": "tsx scripts/reconcilePoolUsage.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test server/src/services/explainSubtitle.test.ts server/src/domain/vocabPlan.test.ts",
     "clean:cache": "rm -f vite.config.ts.timestamp-*.mjs && rm -rf node_modules/.vite",

@@ -25,6 +25,16 @@ const schema = z.object({
   LLM_MODEL: z.string().optional(),
   LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(90_000),
 
+  // ---- 模型池远端（lingua-ops 服务治理台，协同模式）----
+  /** 治理台地址（本机回环）。开启后线路优先由治理台 dispatch 下发，本地号池退为失联兜底 */
+  POOL_REMOTE_URL: z.string().optional(),
+  /** 项目 id，须与治理台「项目注册」登记的一致 */
+  POOL_REMOTE_PROJECT: z.string().optional(),
+  /** 项目 Bearer 令牌：只放本地 .env，不进代码与提交 */
+  POOL_REMOTE_TOKEN: z.string().optional(),
+  /** 总开关，默认关：关闭时行为与纯本地号池完全一致 */
+  POOL_REMOTE_ENABLED: bool('false'),
+
   // ---- 语音识别（ASR）：录音转写走 OpenAI 兼容 /audio/transcriptions ----
   /** 留空时回退到 LLM 号池里第一条可用线路的 baseUrl/apiKey（需该平台支持转录接口） */
   ASR_BASE_URL: z.string().optional(),
@@ -126,6 +136,10 @@ const wechatAppSecret = raw.WECHAT_APP_SECRET?.trim() ?? '';
 const dingtalkClientId = raw.DINGTALK_CLIENT_ID?.trim() ?? '';
 const dingtalkClientSecret = raw.DINGTALK_CLIENT_SECRET?.trim() ?? '';
 
+const poolRemoteUrl = trimUrl(raw.POOL_REMOTE_URL);
+const poolRemoteProject = raw.POOL_REMOTE_PROJECT?.trim() ?? '';
+const poolRemoteToken = raw.POOL_REMOTE_TOKEN?.trim() ?? '';
+
 export const env = {
   nodeEnv: raw.NODE_ENV,
   isProd: raw.NODE_ENV === 'production',
@@ -141,6 +155,13 @@ export const env = {
     apiKey: raw.LLM_API_KEY?.trim() ?? '',
     model: raw.LLM_MODEL?.trim() ?? '',
     timeoutMs: raw.LLM_TIMEOUT_MS,
+  },
+  poolRemote: {
+    /** 三项配置齐备才真正启用；只开 flag 缺配置按关闭处理 */
+    enabled: raw.POOL_REMOTE_ENABLED && Boolean(poolRemoteUrl && poolRemoteProject && poolRemoteToken),
+    url: poolRemoteUrl,
+    project: poolRemoteProject,
+    token: poolRemoteToken,
   },
   asr: {
     baseUrl: trimUrl(raw.ASR_BASE_URL),

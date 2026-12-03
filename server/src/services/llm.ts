@@ -15,6 +15,7 @@ import {
   type PoolCandidate,
 } from './keyPool';
 import { PROFILE_RULES, QUALITY_ORDER, capabilitiesOf, type LineCaps, type RunProfile } from './lineCaps';
+import { remoteCandidates, remoteEnabled, reportFailure, reportUsage } from './poolRemote';
 
 export interface LlmConfig {
   baseUrl: string;
@@ -122,6 +123,23 @@ export function resolveLlmConfig(): { config: LlmConfig | null; source: LlmStatu
     const chosen =
       (lastGoodKeyId !== undefined && candidates.find((item) => item.keyId === lastGoodKeyId)) || candidates[0];
     return { config: fromCandidate(chosen), source: chosen.source === 'env' ? 'env' : 'pool' };
+  }
+
+  // 远端池模式下本地池为空也不能判「未配置」：真正的线路由 chat() 轮换时向治理台要，
+  // 这里只给一个能进入轮换路径的占位配置（pool: true）。
+  if (remoteEnabled()) {
+    return {
+      config: {
+        baseUrl: '',
+        apiKey: '',
+        model: 'remote-pool',
+        timeoutMs: env.llm.timeoutMs,
+        jsonMode: true,
+        keyId: null,
+        pool: true,
+      },
+      source: 'pool',
+    };
   }
 
   // 兼容没有号池的老配置：只有显式 override（脚本/测试）才走这里
@@ -661,22 +679,52 @@ function candidatesFor(profile: RunProfile): { queue: PoolCandidate[]; excluded:
   return { queue, excluded, fellBack: false };
 }
 
-/** 号池轮换顺序：上次成功的优先，其余按优先级；手动传入的配置不参与轮换 */
-function rotationOrder(
-  config: LlmConfig,
-  options: ChatOptions = {},
-): Array<{ config: LlmConfig; keyId: string | null; label: string }> {
-  if (!config.pool) return [{ config, keyId: config.keyId ?? null, label: config.label ?? config.model }];
+/** 轮换队列里的一条：remote = 线路来自治理台（成败要回传治理台记账） */
+interface RotationLine {
+  config: LlmConfig;
+  keyId: string | null;
+  label: string;
+  remote: boolean;
+}
 
-  const { queue: candidates } = candidatesFor(options.profile ?? 'balanced');
-  const preferred =
+/**
+ * 号池轮换顺序：远端池优先，本地池兜底；上次成功的优先，其余按优先级。
+ *
+ * 远端可用时，排序/画像筛选已在治理台完成（TS → Go 同一套算法），本地不再二次过滤；
+ * 治理台失联或关闭时走本地 candidatesFor，行为与接入前完全一致。
+ * 手动传入的配置不参与轮换。
+ */
+async function rotationOrder(config: LlmConfig, options: ChatOptions = {}): Promise<RotationLine[]> {
+  if (!config.pool) {
+    return [{ config, keyId: config.keyId ?? null, label: config.label ?? config.model, remote: false }];
+  }
+
+  const profile = options.profile ?? 'balanced';
+  const remote = await remoteCandidates(profile);
+  if (remote) {
+    const preferred =
+      lastGoodKeyId !== undefined ? remote.find((item) => item.keyId === lastGoodKeyId) : undefined;
+    const ordered = preferred ? [preferred, ...remote.filter((item) => item !== preferred)] : remote;
+    return ordered.map((candidate) => ({
+      config: fromCandidate(candidate),
+      keyId: candidate.keyId,
+      label: candidate.label,
+      remote: true,
+    }));
+  }
+
+  const { queue: candidates } = candidatesFor(profile);
+  const preferredLocal =
     lastGoodKeyId !== undefined ? candidates.find((item) => item.keyId === lastGoodKeyId) : undefined;
-  const ordered = preferred ? [preferred, ...candidates.filter((item) => item !== preferred)] : candidates;
+  const ordered = preferredLocal
+    ? [preferredLocal, ...candidates.filter((item) => item !== preferredLocal)]
+    : candidates;
 
   return ordered.map((candidate) => ({
     config: { ...fromCandidate(candidate), timeoutMs: config.timeoutMs },
     keyId: candidate.keyId,
     label: candidate.label,
+    remote: false,
   }));
 }
 
@@ -725,7 +773,7 @@ export async function chat(
   messages: ChatMessage[],
   options: ChatOptions = {},
 ): Promise<string> {
-  const order = rotationOrder(config, options);
+  const order = await rotationOrder(config, options);
   if (order.length === 0) {
     throw new UpstreamError('没有可用的模型线路', {
       hint: '到「设置 → 模型 Key 池」添加一条线路，或等待冷却结束',
@@ -747,11 +795,27 @@ export async function chat(
   const failures: AttemptFailure[] = [];
 
   for (const line of queue) {
+    const startedAt = Date.now();
     try {
       const { text, truncated } = await callOnce(line.config, messages, options, !rotate);
       // 用回传口带出截断标记，不改变 chat() 的 string 返回类型，其他调用方零改动
       if (options.meta) options.meta.truncated = truncated;
-      markPoolSuccess(line.keyId);
+      // 记账在 absorbUsage 之前：并入外层后 line.config.usage 就被清空了
+      const usage = line.config.usage;
+      if (line.remote) {
+        // 远端线路：治理台按 ok=true 自动清冷却，不再动本地库
+        reportUsage({
+          keyId: line.keyId,
+          providerId: line.config.providerId ?? '',
+          model: line.config.model,
+          promptTokens: usage?.promptTokens ?? 0,
+          completionTokens: usage?.completionTokens ?? 0,
+          latencyMs: Date.now() - startedAt,
+          ok: true,
+        });
+      } else {
+        markPoolSuccess(line.keyId);
+      }
       lastGoodKeyId = line.keyId;
       config.usedModel = line.config.model;
       config.usedLabel = line.label;
@@ -771,6 +835,7 @@ export async function chat(
 
       const detail = (err as { details?: { status?: number; snippet?: string } }).details;
       // 这条线路可能已经把 prompt（甚至部分输出）算进额度了，先收上来再换线
+      const usage = line.config.usage;
       absorbUsage(config, line.config);
       // 思考把预算吃光：内容全在 reasoning 里，正文为空。记住它不适合长输出，下次排到最后
       if (longOutput && /思考占满|只有思考/.test(info.message)) {
@@ -783,7 +848,22 @@ export async function chat(
           });
         }
       }
-      markPoolFailure(line.keyId, info);
+      if (line.remote) {
+        // 失败也要先记账（这条线路上消耗的 token 是真的花了），再报失败挂冷却。
+        // FailureInfo 原样直传：kind/cooldownMs 以本进程分类为准，治理台不二次判定。
+        reportUsage({
+          keyId: line.keyId,
+          providerId: line.config.providerId ?? '',
+          model: line.config.model,
+          promptTokens: usage?.promptTokens ?? 0,
+          completionTokens: usage?.completionTokens ?? 0,
+          latencyMs: Date.now() - startedAt,
+          ok: false,
+        });
+        reportFailure({ keyId: line.keyId, model: line.config.model, info, status: detail?.status });
+      } else {
+        markPoolFailure(line.keyId, info);
+      }
       failures.push({ label: line.label, info, status: detail?.status, snippet: detail?.snippet, raw: err });
       logger.warn('llm line failed, trying next', {
         label: line.label,

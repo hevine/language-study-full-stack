@@ -54,6 +54,32 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 
 ---
 
+### [R-012] 模型池治理化 P1：waiyu-baodian 接入远端池（协同模式双跑）
+- 状态：待验收
+- 上游：SPEC（`docs/POOL-GOVERNANCE-DESIGN.md` §8 P1，R-011 定稿）→ 下游：Trae（已完成，待用户验收）
+- 分支 / 工作区：`feat/P1-remote-pool`（基于 main @ `99bdf28`）
+
+- **契约**
+  - 范围：`POOL_REMOTE_URL/PROJECT/TOKEN/ENABLED` 四键入 env；新增 `services/poolRemote.ts`（dispatch 缓存 TTL≤30s、用量/失败 fire-and-forget 上报、失联熔断）；`llm.ts` 远端候选优先轮换 + 上报挂点；对账脚本
+  - 边界：不改治理台；本地 keyPool 语义原样保留（失联兜底）；设置页不动（P3 摘除）；usage 的 `kind` 字段暂不填（SPEC 可选字段，P2 起随调用方接入）
+  - 接口：dispatch/usage/failure 契约见 SPEC §4；失败分类以本地 `classifyLlmFailure` 为单一事实源（kind/cooldownMs 直传，治理台不二次判定）；usage ok=true 时治理台自动清冷却
+  - 验收标准：SPEC §8 P1 四条（flag 开/关两态、失联 30s 回落、按天对账）
+- **交付物**
+  - 修改 6：`server/src/config/env.ts`、`server/src/services/keyPool.ts`（PoolCandidate.source 加 `'remote'`）、`server/src/services/llm.ts`、`package.json`（+check:pool-remote / reconcile:pool）、`.env.example`、`scripts/migratePoolToGovernance.ts`（顺带修复 R-006 遗留的 46 处严格模式类型错误，行为不变）
+  - 新增 3：`server/src/services/poolRemote.ts`、`scripts/poolRemoteCheck.ts`、`scripts/reconcilePoolUsage.ts`
+  - 证据：
+    - `npm run check:pool-remote` 6/6：假治理台全流程——远端候选按治理台顺序；坏线失败自动换好线且本地库不被误记账；用量/失败上报到位（500 → transient/60s/status=500 直传）；TTL 内缓存零请求；缓存过期重新 dispatch；治理台失联 → 回落本地池且本地记账恢复
+    - `npm run check:pool` 10/10（flag 关态回归，行为与接入前一致）；`npm test` 17/17；typecheck 0 错
+    - 真实演练（治理台 8787 在线）：dispatch 返回 7 条候选（紧急包 glm-5.3-flash 优先）；interactive 画像首选混元3（思考型垫后、视觉线排除——治理台调度生效），22 token 落 `usage-2026-12-03.jsonl`（ok=true, latency 1401ms）
+    - 对账冒烟：`npm run reconcile:pool -- --days 3` 两侧读取正常；当前差额=4399 常驻服务仍跑旧代码（flag 关），P2 默认开后收敛
+- **备注（坑，接手必读）**
+  1. 「失联 30s 内回落」的达成机制：治理台 dispatch ttlMs=60s，客户端把缓存新鲜度压到 30s（`poolRemote.ts` 的 `CACHE_TTL_CAP_MS`）；失联后最多 30s 撞到刷新失败 → 熔断 30s 期间直接走本地池，恢复后自动探测回来
+  2. 混元线路（hy3/hy4）无资源包覆盖（通用包按平台语义归智谱），切流后混元调用走按量计费——要避免就在治理台面板给混元补包或调线路优先级（单写者在治理台）
+  3. 4399 常驻服务还在跑旧代码；P1 验收通过后重启 4399 并把 `.env` 的 `POOL_REMOTE_ENABLED=true`（P2 才默认开）
+  4. 演练透明的 22 token：hy3 不在包覆盖内，本次真实调用走了混元按量计费（约万分之几元）
+
+---
+
 ### [R-007] AI 工作台个性化 P3（记忆蒸馏 + 计划完成率回流 + 记忆面板）
 - 状态：已验收（已合入 main 并推送 @ `2db9db0`）
 - 上游：用户（P1+P2 交付后追加 P3）→ 下游：Trae（已完成；个性化分期 P1/P2/P3 至此全部落地）
