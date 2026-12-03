@@ -25,6 +25,7 @@ export type LearningEventType =
   | 'mistake.made'
   | 'item.reviewed'
   | 'plan.generated'
+  | 'plan.task.done'
   | 'session.completed';
 
 /** append-only 事件：统计、画像、计划的原始事实。写失败只告警，不打断主流程 */
@@ -81,6 +82,8 @@ export interface ProfileSnapshot {
   difficultyComfort: number;
   /** 到期未复习的错题卡数（读 loop_cards） */
   dueCards: number;
+  /** 近 7 日计划完成率（null = 没有可算的计划）；计划完成型/随缘型影响次日配额（§3.4） */
+  planCompletion7: number | null;
   updatedAt: string;
 }
 
@@ -227,6 +230,27 @@ function dueErrorCardCount(userId: string, lang: string): number {
   }
 }
 
+/**
+ * 近 7 日计划完成率（§3.4）：daily_plans 任务里带 doneAt 的比例，按任务数加权。
+ * 没生成过计划或还没勾过 → 也能算（全 0），只有「从未生成计划」才返回 null。
+ */
+export function planCompletion7(userId: string): number | null {
+  const rows = db
+    .prepare('SELECT tasks FROM daily_plans WHERE user_id = ? AND date >= ?')
+    .all(userId, addDays(todayISO(), -6)) as Array<{ tasks: string }>;
+  let planned = 0;
+  let done = 0;
+  for (const row of rows) {
+    const tasks = safeJson(row.tasks);
+    if (!Array.isArray(tasks)) continue;
+    for (const task of tasks as Array<{ doneAt?: string }>) {
+      planned += 1;
+      if (task?.doneAt) done += 1;
+    }
+  }
+  return planned > 0 ? done / planned : null;
+}
+
 function safeJson(text: string): Record<string, unknown> {
   try {
     return JSON.parse(text) as Record<string, unknown>;
@@ -246,6 +270,7 @@ export function aggregateProfile(userId: string, lang: string): ProfileSnapshot 
   const reviewed7 = curve.reduce((sum, p) => sum + p.reviewed, 0);
   const correct7 = curve.reduce((sum, p) => sum + p.correct, 0);
   const acc7 = reviewed7 >= 5 ? correct7 / reviewed7 : null;
+  const completion7 = planCompletion7(userId);
 
   const existing = db
     .prepare('SELECT difficulty_comfort FROM user_profiles WHERE user_id = ? AND lang = ?')
@@ -265,6 +290,7 @@ export function aggregateProfile(userId: string, lang: string): ProfileSnapshot 
     acc7Overall: acc7,
     difficultyComfort: Math.round(comfort * 100) / 100,
     dueCards: dueErrorCardCount(userId, lang),
+    planCompletion7: completion7,
     updatedAt: new Date().toISOString(),
   };
 
@@ -279,7 +305,7 @@ export function aggregateProfile(userId: string, lang: string): ProfileSnapshot 
     userId,
     lang,
     JSON.stringify(Object.fromEntries(ability.map((item) => [item.ruleId, { acc: Number(item.acc.toFixed(3)), n: item.n }]))),
-    JSON.stringify({ basis: '近7日正确率+复习难度分布', acc7: acc7, dueCards: snapshot.dueCards }),
+    JSON.stringify({ basis: '近7日正确率+复习难度分布', acc7: acc7, dueCards: snapshot.dueCards, planCompletion7: completion7 }),
     JSON.stringify({ curve: curve.map((p) => ({ day: p.day, reviewed: p.reviewed })) }),
     snapshot.difficultyComfort,
     snapshot.updatedAt,

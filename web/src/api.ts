@@ -72,6 +72,7 @@ import type {
   AgentScenesResponse,
   DailyPlan,
   ExplainJobState,
+  MemorySnapshot,
 } from './agentTypes';
 import type { LoopArtifact, LoopCard, LoopDocument, LoopStats, LoopToday } from './loopTypes';
 
@@ -1085,6 +1086,33 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ lang }),
     }, 0),
+
+  /** 勾选计划任务完成（幂等）→ 完成率进画像，影响次日配额 */
+  agentDailyPlanTaskDone: (index: number, date?: string) =>
+    request<{ plan: DailyPlan }>('/agent/daily-plan/task-done', {
+      method: 'POST',
+      body: JSON.stringify({ index, ...(date ? { date } : {}) }),
+    }, 0),
+
+  /** AI 记忆快照：语义记忆 + 教学策略 + 情景时间线（设置页「AI 记忆」面板） */
+  agentMemoryGet: (lang: string) =>
+    request<{ memory: MemorySnapshot }>(`/agent/memory?lang=${encodeURIComponent(lang)}`, {}, 0),
+
+  /** 删一条语义记忆 */
+  agentMemoryDeleteSemantic: (key: string, lang: string) =>
+    request<{ ok: boolean }>(
+      `/agent/memory/semantic?key=${encodeURIComponent(key)}&lang=${encodeURIComponent(lang)}`,
+      { method: 'DELETE' },
+      0,
+    ),
+
+  /** 删一条情景记忆；all=true 清空全部 */
+  agentMemoryDeleteEpisodes: (lang: string, opts?: { id?: string; all?: boolean }) => {
+    const params = new URLSearchParams({ lang });
+    if (opts?.all) params.set('all', '1');
+    if (opts?.id) params.set('id', opts.id);
+    return request<{ ok: boolean; cleared?: number }>(`/agent/memory/episodes?${params.toString()}`, { method: 'DELETE' }, 0);
+  },
 
   agentRuns: (limit = 20) =>
     request<{ runs: AgentRunSummary[] }>(`/agent/runs?limit=${encodeURIComponent(String(limit))}`, {}, 0),

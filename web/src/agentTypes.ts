@@ -368,6 +368,8 @@ export interface DailyPlanTask {
   kind: 'due-error' | 'weak-drill' | 'curve-consolidate' | 'bootstrap';
   ruleId?: string;
   cardId?: string;
+  /** 用户勾选完成的时间；完成率进画像，影响次日配额松紧 */
+  doneAt?: string;
 }
 
 export interface DailyPlan {
@@ -381,4 +383,41 @@ export interface DailyPlan {
   /** llm = 模型只编排了话术；rule = 模型没应答，模板兜底（选题始终是规则算的） */
   source: 'llm' | 'rule';
   createdAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// AI 记忆（GET/DELETE /api/agent/memory）—— 蒸馏产物，用户可查可删
+// ---------------------------------------------------------------------------
+
+export interface MemorySemanticFact {
+  key: string;
+  value: string;
+  /** 确定性合并维护的置信度 0.5–0.95：同键同值上调、冲突重置 0.5 */
+  confidence: number;
+  basis: string;
+  updatedAt: string;
+}
+
+export interface MemoryTeachingStrategy {
+  strategy: string;
+  evidence: string;
+  confidence: number;
+  updatedAt: string;
+}
+
+export interface MemoryEpisode {
+  id: string;
+  summary: string;
+  topics: string[];
+  createdAt: string;
+  sessionId: string | null;
+}
+
+export interface MemorySnapshot {
+  semantic: MemorySemanticFact[];
+  teaching: MemoryTeachingStrategy[];
+  episodes: MemoryEpisode[];
+  /** 近 7 日计划完成率（null = 没有可算的计划） */
+  planCompletion7: number | null;
+  lastDistillAt: string | null;
 }

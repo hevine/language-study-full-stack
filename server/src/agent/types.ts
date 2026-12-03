@@ -150,6 +150,12 @@ export interface LearnerProfile {
   style: string[];
   /** 用户守则（rules/*.md 的合并结果），Agent 只读 */
   rules: string[];
+  /**
+   * 记忆注入（R-007，设计文档 §5.2）：profile.read 从蒸馏结果填入。
+   * facts = 语义记忆（稳定事实，带置信度过滤后的 top 5）；teaching = 程序记忆（教学策略 top 3）。
+   * 场景 prompt 据此个性化：讲什么、怎么讲。
+   */
+  memory?: { facts: string[]; teaching: string[] };
 }
 
 /** 工具执行期间的黑板：M0 用共享袋传参，M1 换成显式参数槽绑定 */

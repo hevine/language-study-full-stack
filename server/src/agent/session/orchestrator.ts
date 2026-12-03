@@ -13,6 +13,7 @@ import { logger } from '../../lib/logger';
 import type { AgentRuntime } from '../core';
 import { runAgent, type AgentEvent } from '../core';
 import { loadSession, recordEvent, saveSession } from '../memory/store';
+import { distillIfNeeded, summarizeSession } from '../memory/distill';
 import { routeMulti } from '../core/router';
 import type { Bag, LangCode } from '../types';
 import type { SessionEvent, SessionState, SessionTask } from './types';
@@ -56,6 +57,12 @@ export class SessionOrchestrator {
     };
     sessions.set(sessionId, state);
     saveSession(state);
+    // 蒸馏触发（设计文档 §5.1：每日首次会话前）：异步、每日至多一次、无新 episode 不空转
+    try {
+      distillIfNeeded(userId, lang, this.runtime.deps);
+    } catch {
+      /* 蒸馏绝不影响会话创建 */
+    }
     logger.info('session created', { sessionId, userId, lang });
     return sessionId;
   }
@@ -248,6 +255,15 @@ export class SessionOrchestrator {
       failed: state.tasks.filter((task) => task.status === 'failed').length,
     });
     saveSession(state);
+    // 情景记忆：异步 LLM 摘要（R-007，设计文档 §5）—— 已同步提取事实，绝不阻塞这条响应；
+    // 摘要落库后再触发蒸馏，否则蒸馏看不到刚写入的 episode（当日冷却照旧）。
+    summarizeSession(state, this.runtime.deps)
+      .catch(() => {
+        /* 摘要内部已兜底，这里只为链路完整 */
+      })
+      .then(() => {
+        distillIfNeeded(userId, state.lang, this.runtime.deps);
+      });
     yield { type: 'session-done', sessionId };
   }
 

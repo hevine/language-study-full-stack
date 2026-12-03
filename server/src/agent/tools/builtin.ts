@@ -19,6 +19,7 @@ import {
   type LearnerPatch,
 } from '../protocols';
 import { PortNotWiredError } from '../ports';
+import { memoryContext } from '../memory/distill';
 import type { HelpLevel, LearnerProfile } from '../types';
 import { artifact, defineTool, type ToolContext, type ToolOutcome } from './registry';
 
@@ -67,17 +68,44 @@ export const profileReadTool = defineTool({
   args: z.object({ topN: z.number().int().min(1).max(20).default(5) }),
   async run(args, ctx) {
     const profile = await ctx.deps.store.read({ userId: ctx.userId, lang: ctx.lang, topN: args.topN });
-    ctx.log('读取学习者档案', { errors: profile.topErrors.length });
+    // 记忆注入（R-007，设计文档 §5.2）：语义记忆 + 教学策略随 profile 进 bag，下游工具拼 prompt 时取用。
+    // 每次读取就是两次小 SQL，单机量级无压力；没有记忆就给空数组，prompt 片段自然不出现。
+    const memory = memoryContext(ctx.userId, ctx.lang, { episodeLimit: 2 });
+    const withMemory: LearnerProfile = {
+      ...profile,
+      memory: {
+        facts: memory.facts.map((item) => `${item.key}：${item.value}`),
+        teaching: memory.teaching,
+      },
+    };
+    ctx.log('读取学习者档案', { errors: profile.topErrors.length, memory: memory.facts.length });
     return {
-      data: profile,
+      data: withMemory,
       provenance: [
         { field: 'topErrors', source: 'file', ref: '~/.lingua/errors.jsonl' },
+        { field: 'memory', source: 'rule-engine', ref: 'user_profiles.semantic' },
         { field: 'level', source: 'user' },
       ],
-      summary: `${profile.level.scale} ${profile.level.band} · 错因 ${profile.topErrors.length} 条`,
+      summary: `${profile.level.scale} ${profile.level.band} · 错因 ${profile.topErrors.length} 条 · 记忆 ${memory.facts.length + memory.teaching.length} 条`,
     };
   },
 });
+
+/**
+ * 记忆拼 prompt 的公共片段（R-007）：语义事实 + 教学策略。
+ * 放在 systemPrompt 的 extra 里；没有记忆时返回空串，prompt 与从前完全一致。
+ */
+function memoryLines(profile?: LearnerProfile): string {
+  const facts = profile?.memory?.facts ?? [];
+  const teaching = profile?.memory?.teaching ?? [];
+  const lines = [
+    facts.length > 0 ? `【关于这位学生的稳定记忆】${facts.join('；')}` : '',
+    teaching.length > 0
+      ? `【对这个学生有效的教法】${teaching.join('；')} —— 讲解与点评尽量按这个方式来。`
+      : '',
+  ].filter(Boolean);
+  return lines.length > 0 ? lines.join('\n') : '';
+}
 
 // ---------------------------------------------------------------------------
 // exam.rubric —— 直接复用主项目 domain/rubrics，不重抄一份评分维度
@@ -174,6 +202,7 @@ export const diffReviewTool = defineTool({
           : '',
         dimsText ? `【评分维度】\n${dimsText}` : '',
         errorHistory ? `【该学生近期高频错因】${errorHistory} —— 若本次再次出现，reason 里点明这是重复错误。` : '',
+        memoryLines(profile),
         rubric ? `【分制】满分 ${rubric.scale.max}，最小刻度 ${rubric.scale.step}（${rubric.scale.label}）` : '',
       ]
         .filter(Boolean)
@@ -375,6 +404,7 @@ async function runRewrite(
       ctx.ruleIds.length ? `【ruleId 只能从这里选，不许自造；不是语法错误就留空字符串】${ctx.ruleIds.join(' / ')}` : '',
       levelText ? `【学生当前水平】${levelText} —— 升格 / 敬语都按「比这个水平高一档」给，别一步跳到用不上的表达。` : '',
       errorHistory ? `【该学生近期高频错因】${errorHistory} —— 本次若再出现，reason 里点明这是重复错误。` : '',
+      memoryLines(profile),
       guide.rules,
     ]
       .filter(Boolean)
@@ -871,6 +901,7 @@ export const speakEvaluateTool = defineTool({
       '在对应维度的 note 里写明「依据文本推测，非录音实测」。',
       rubric ? `参考评分标准：${rubric.label}` : '',
       errorHistory ? `该学生高频错因：${errorHistory}` : '',
+      memoryLines(profile),
     ].filter(Boolean).join('\n\n'));
 
     const basisLabel = TRANSCRIPT_SOURCE_LABEL[asr?.source ?? (asr?.audioRef ? 'asr' : 'typed')];

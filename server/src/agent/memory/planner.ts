@@ -19,6 +19,7 @@ import { AgentRunSchema, type AgentRun, type Artifact } from '../protocols';
 import type { AgentDeps } from '../ports';
 import type { LangCode } from '../types';
 import { aggregateProfile, recordEvent, type ProfileSnapshot } from './store';
+import { memoryContext } from './distill';
 
 // ---------------------------------------------------------------------------
 // 候选池（设计文档 §3.1）
@@ -122,7 +123,7 @@ export function candidatePool(userId: string, lang: string, profile?: ProfileSna
 // 配额组装（§3.2）：按 daily_minutes 切预算，难度带 = difficulty_comfort ± 0.1（P2 只记档位不生成加档题）
 // ---------------------------------------------------------------------------
 
-export function assembleQuota(pool: Candidate[], dailyMinutes: number): Candidate[] {
+export function assembleQuota(pool: Candidate[], dailyMinutes: number, maxTasks = 5): Candidate[] {
   const out: Candidate[] = [];
   let used = 0;
   const dueErrors = pool.filter((item) => item.kind === 'due-error');
@@ -131,7 +132,7 @@ export function assembleQuota(pool: Candidate[], dailyMinutes: number): Candidat
 
   // 15min ≈ 错题×3 + 微练×1；预算从重要到次要填，超出今天分钟数的砍掉
   for (const item of [...dueErrors, ...drills, ...bootstrap]) {
-    if (out.length >= 5) break;
+    if (out.length >= maxTasks) break;
     if (used + item.minutes > dailyMinutes + 2) continue;
     out.push(item);
     used += item.minutes;
@@ -152,6 +153,8 @@ export interface DailyPlanTask {
   kind: Candidate['kind'];
   ruleId?: string;
   cardId?: string;
+  /** 用户勾选完成的时间（§3.4 回流：完成率进画像，影响次日配额松紧） */
+  doneAt?: string;
 }
 
 export interface DailyPlan {
@@ -255,10 +258,18 @@ export async function getOrCreateDailyPlan(
 
   const profile = aggregateProfile(userId, lang);
   // daily_minutes：显式偏好优先（现在存在 LearnerStore 的档案文件里），缺省 15
-  const dailyMinutes = profile.dueCards > 0 ? 15 : 10;
+  let dailyMinutes = profile.dueCards > 0 ? 15 : 10;
+  let maxTasks = 5;
+  // 完成率回流（§3.4）：随缘型（<40%）收紧配额别压垮，计划完成型（≥85%）多给一项
+  if (profile.planCompletion7 !== null && profile.planCompletion7 < 0.4) {
+    dailyMinutes = Math.max(5, Math.round(dailyMinutes * 0.7));
+    maxTasks = 3;
+  } else if (profile.planCompletion7 !== null && profile.planCompletion7 >= 0.85) {
+    maxTasks = 6;
+  }
 
   const pool = candidatePool(userId, lang, profile);
-  const quota = assembleQuota(pool, dailyMinutes);
+  const quota = assembleQuota(pool, dailyMinutes, maxTasks);
 
   let source: 'llm' | 'rule' = 'rule';
   let goal = quota.length > 0 ? `今天的 ${quota.reduce((sum, item) => sum + item.minutes, 0)} 分钟` : '今天先建一份底档';
@@ -266,16 +277,21 @@ export async function getOrCreateDailyPlan(
   let tasks = quota.map(templateTask);
 
   try {
+    const memory = memoryContext(userId, lang, { episodeLimit: 3 });
     const voice = await deps.llm.json({
       system: [
         '你是外语备考教练。用户今日的练习候选已经由规则引擎选好，每项带「为什么选它」。',
         '你的任务只有三件事：一句话说清今日目标；用一两句话串起任务顺序；给每个任务写一句引导问题和一句鼓励。',
         '禁止增删或替换任务，禁止改写任务标题与理由，禁止编造用户数据。全部用中文，语气自然不夸张。',
+        '「教学策略」是过去蒸馏出的、对这个学生有效的方式，编排话术时遵循它（例如「先提示后答案」「中文讲解+英文例句」）。',
       ].join('\n'),
       user: JSON.stringify({
         date,
         近7日正确率: profile.acc7Overall,
         到期错题数: profile.dueCards,
+        近7日计划完成率: profile.planCompletion7,
+        语义记忆: memory.facts,
+        教学策略: memory.teaching,
         candidates: quota.map((item, index) => ({ index, title: item.title, reason: item.reason, minutes: item.minutes })),
       }),
       schema: PlanVoiceSchema,
@@ -333,6 +349,28 @@ export async function getOrCreateDailyPlan(
 
   recordEvent(userId, lang, 'plan.generated', { date, tasks: tasks.length, source });
   return { plan, created: true };
+}
+
+/**
+ * 勾选计划任务完成（§3.4 回流）：写回 tasks JSON + plan.task.done 事件。
+ * 幂等：重复勾选同一项只记一次事件。
+ */
+export function markPlanTaskDone(userId: string, index: number, opts?: { date?: string }): DailyPlan | null {
+  const date = opts?.date ?? todayISO();
+  const plan = getDailyPlan(userId, date);
+  if (!plan) return null;
+  const task = plan.tasks[index];
+  if (!task) return null;
+  if (task.doneAt) return plan;
+
+  task.doneAt = new Date().toISOString();
+  db.prepare('UPDATE daily_plans SET tasks = ?, updated_at = ? WHERE id = ?').run(
+    JSON.stringify(plan.tasks),
+    task.doneAt,
+    plan.id,
+  );
+  recordEvent(userId, plan.lang, 'plan.task.done', { date: plan.date, index, title: task.title, kind: task.kind });
+  return plan;
 }
 
 // ---------------------------------------------------------------------------
@@ -399,11 +437,16 @@ function quizArtifact(userId: string, lang: string): Artifact {
   };
 }
 
-/** 讲解请求：带记忆上下文作答 —— 证据来自错题档案与到期卡片，LLM 不许编造 */
+/** 讲解请求：带记忆上下文作答 —— 证据来自错题档案、到期卡片与情景记忆，LLM 不许编造 */
 async function explainArtifact(userId: string, lang: LangCode, probe: string, deps: AgentDeps): Promise<Artifact> {
   const profile = await deps.store.read({ userId, lang, topN: 5 });
+  const memory = memoryContext(userId, lang, { episodeLimit: 3 });
   const evidence = profile.topErrors.map((item) => `错因 ${item.ruleId}（${item.count} 次）`);
   const cards = dueErrorCards(userId, lang, 3).map((item) => `「${item.title}」—— ${item.reason}`);
+  const memoryNotes = [
+    ...memory.facts.map((item) => `${item.key}：${item.value}`),
+    ...memory.episodes.map((item, index) => `之前（${index + 1}）：${item}`),
+  ];
 
   let answer = '';
   let points: string[] = [];
@@ -411,10 +454,11 @@ async function explainArtifact(userId: string, lang: LangCode, probe: string, de
     const voice = await deps.llm.json({
       system: [
         '你是外语老师，回答学生关于错题/知识点的提问。',
-        '只能基于「学生错题证据」里列出的内容讲解；证据里没有的，明说「这块我还没有你的记录」，不许编造。',
+        '只能基于「学生证据」里列出的内容讲解；证据里没有的，明说「这块我还没有你的记录」，不许编造。',
+        '「记忆」是这位学生过去的学习情景与画像事实，讲解时主动联系它们（比如「你上次在 XX 卡过」）。',
         '先直接回答，再给 2-4 条要点。全部用中文。',
       ].join('\n'),
-      user: JSON.stringify({ 问题: probe, 学生错题证据: evidence, 到期错题: cards }),
+      user: JSON.stringify({ 问题: probe, 学生错题证据: evidence, 到期错题: cards, 记忆: memoryNotes }),
       schema: z.object({ answer: z.string().max(2000), points: z.array(z.string().max(200)).max(6).default([]) }),
       temperature: 0.4,
       maxTokens: 1200,
@@ -425,8 +469,8 @@ async function explainArtifact(userId: string, lang: LangCode, probe: string, de
     points = voice.data.points.map((item) => item.trim()).filter(Boolean);
   } catch (err) {
     logger.warn('讲解生成失败，回落错题证据', { userId, err: (err as Error).message });
-    answer = '模型这会儿没应答。先把和你问题最相关的错题证据摆在这里：';
-    points = [...evidence, ...cards];
+    answer = '模型这会儿没应答。先把和你问题最相关的证据摆在这里：';
+    points = [...evidence, ...cards, ...memoryNotes];
   }
 
   return {
@@ -439,6 +483,7 @@ async function explainArtifact(userId: string, lang: LangCode, probe: string, de
       points,
       sections: [
         { heading: '依据的错题记录', body: [...evidence, ...cards].join('\n') || '（还没有错题记录）' },
+        { heading: '用到的记忆', body: memoryNotes.join('\n') || '（还没有情景记忆）' },
       ],
     },
     actions: [],

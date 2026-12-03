@@ -54,6 +54,42 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 
 ---
 
+### [R-007] AI 工作台个性化 P3（记忆蒸馏 + 计划完成率回流 + 记忆面板）
+- 状态：已交付（待验收）
+- 上游：用户（P1+P2 交付后追加 P3）→ 下游：Trae（已完成；个性化分期 P1/P2/P3 至此全部落地）
+- 分支 / 工作区：`feat/R-007-memory-distill`（基于 R-006 分支之上，**未合入、未推送**——R-006 与 R-007 都在等用户确认）
+
+- **契约**
+  - 情景层：会话收尾异步 LLM 摘要 → `memory_episodes`（先同步提取事实，LLM/落库全在后台，绝不阻塞 SSE；LLM 失败回落模板摘要，时间线不缺账）
+  - 蒸馏 job：触发点 = 会话创建时 + 会话收尾（摘要落库之后）；每日至多一次（20h 冷却）+ 有新 episode 才跑；LLM 只提议，**确定性合并**裁决：
+    - 同键「实质同一事实」（归一化 + 子串包含，≥4 字，防语义反转）→ confidence +0.1（cap 0.95）
+    - 同键冲突 → 以新替旧、confidence 重置 0.5；`removeKeys` → 移除
+    - 90 天未命中 episode 归档（archived=1，不物理删）
+  - 注入（§5.2）：`profile.read` 从蒸馏结果填 `LearnerProfile.memory` → 三处 prompt 消费：diffReview / keigoRewrite / speaking 评分（builtin.ts），另有 explain 意图（证据含情景记忆）与每日计划话术（教学策略）
+  - 完成率回流（§3.4）：`POST /agent/daily-plan/task-done` 勾选（幂等）→ `plan.task.done` 事件 + tasks JSON 写 `doneAt`；`planCompletion7`（按任务数加权）进 `user_profiles.level_estimate`；次日配额：<40% 收紧（分钟数×0.7、最多 3 项），≥85% 放宽（最多 6 项）
+  - 记忆主权（§5.3）：`GET /agent/memory` + `DELETE /agent/memory/semantic?key=` + `DELETE /agent/memory/episodes?id=|all=1`；设置页新增「AI 记忆」tab（MemoryPanel）：语义/策略/情景三区，单条删、一键清空（物理删除）
+  - 边界：记忆不参与审计/导出（未来需求）；蒸馏无独立 cron，挂靠会话生命周期（单机单人场景足够，多端并发另议）
+- **交付物**
+  - 新增 3：`server/src/db/migrations/021_memory_distill.sql`、`server/src/agent/memory/distill.ts`、`web/src/components/agent/MemoryPanel.tsx`
+  - 修改 10：`memory/store.ts`（planCompletion7 进画像）、`memory/planner.ts`（配额松紧/记忆注入/勾选）、`session/orchestrator.ts`（摘要+蒸馏链）、`agent/routes.ts`（4 个新端点）、`agent/types.ts`（LearnerProfile.memory）、`tools/builtin.ts`（profile.read 注入 + 3 处 prompt）、`web/src/api.ts`、`web/src/agentTypes.ts`、`components/agent/ArtifactView.tsx`（计划勾选 UI）、`pages/Settings.tsx`（AI 记忆 tab）、外加 `styles.css`（面板样式）
+  - 超预算说明：13 个代码文件 > 10，P3 横跨存储/蒸馏/注入/回流/面板五层，任务由用户显式下达
+  - 证据：
+    - typecheck 0 错；test 17/17；build 1.61s；迁移 021 应用
+    - episode 摘要实测：LLM 失败时模板兜底文案正确入库（「练习 1 次、失败 0 次；产出：学习进度」）
+    - 蒸馏实测两轮：首轮 4 facts + 1 teaching（confidence 0.5，basis 标注 episode 区间）；回拨 lastDistillAt 后二轮同键事实 **0.5→0.6**，冲突重置与 removeKeys 均触发过
+    - 勾选实测：doneAt 写入、重复勾选不重复记事件、planCompletion7=1；删除端点实测：单条语义删除、清空情景（cleared=3）
+    - 浏览器 5 项 PASS（强刷后）：AI 记忆 tab 三区块空态 + 「它是怎么运作的」说明卡
+  - 工程要点（后来发现的坑，接手必读）：
+    1. 模型偶发返回中文键名/对象形态 → schema 前置 `normalizeEpisodeVoice` / `normalizeDistillProposal` 归一化，归一不了才走兜底
+    2. 「同键同值」字符串全等在 LLM 措辞漂移下永远判冲突 → 改为归一化+子串包含（≥4 字），包含判定天然防「不喜欢」反转
+    3. 蒸馏必须在摘要落库**之后**触发（`summarizeSession().then(distill)`），否则看不到本轮 episode；进程内锁防并发蒸馏
+    4. 测试数据已清理：semantic/teaching_style 置空、episodes 清空、测试勾选回滚、`plan.task.done` 事件删除（不影响用户真实画像）
+- **备注**
+  - 置信度上调依赖「连续多日产出实质相同的事实」，跨日实测只做了回拨时间戳模拟；90 天归档与配额松紧是次日/远期行为，代码路径已验未做真实时间跨度实测
+  - 今日计划已在（R-006 生成），配额松紧要等明天首次生成才能观察
+
+---
+
 ### [R-006] AI 工作台个性化 P1+P2（事件地基 + 每日计划 + 四类意图）
 - 状态：已交付（待验收）
 - 上游：用户（方案定稿 `docs/AI-WORKBENCH-PERSONALIZATION-DESIGN.md`）→ 下游：Trae（已完成；P3 记忆蒸馏未开工）

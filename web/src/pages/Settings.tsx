@@ -5,6 +5,7 @@ import LanguageSwitch from '../components/LanguageSwitch';
 import MaterialsCard from '../components/MaterialsCard';
 import ExamImportCard from '../components/ExamImportCard';
 import VoiceStudio from '../components/VoiceStudio';
+import MemoryPanel from '../components/agent/MemoryPanel';
 import { Field, Switch } from '@waiyubaodian/ui-kit';
 import { Banner, Loading, SectionCard } from '../components/ui';
 import { Dropdown } from '@waiyubaodian/ui-kit';
@@ -19,7 +20,7 @@ import type {
   SettingsResponse,
 } from '../types';
 
-type SettingsTab = 'model' | 'voice' | 'materials' | 'profile' | 'appearance' | 'privacy';
+type SettingsTab = 'model' | 'voice' | 'materials' | 'profile' | 'memory' | 'appearance' | 'privacy';
 
 /** 设置页按功能分组：顺序即 tab 顺序，hint 显示在 tab 条下方 */
 const TABS: Array<{ id: SettingsTab; label: string; hint: string }> = [
@@ -42,6 +43,11 @@ const TABS: Array<{ id: SettingsTab; label: string; hint: string }> = [
     id: 'profile',
     label: '个人与计划',
     hint: '修改称呼、查看当前学习计划，或重新生成 / 归档计划。',
+  },
+  {
+    id: 'memory',
+    label: 'AI 记忆',
+    hint: '看它记住了你什么、打算怎么教你；每一条都能删，情景记录可一键清空。',
   },
   {
     id: 'appearance',
@@ -1369,6 +1375,27 @@ export default function SettingsPage() {
             <div className="hint" style={{ marginTop: 8 }}>
               当前语种：{language === 'ja' ? '日语（默认樱花粉）' : language === 'ko' ? '韩语（默认青瓷）' : '英语（默认海湾蓝）'}。手动选择只影响当前语种，切回另一种语言仍用它自己的配色。
             </div>
+          </SectionCard>
+        </div>
+      ) : null}
+
+      {visited.includes('memory') ? (
+        <div
+          className="settings-pane"
+          id="settings-pane-memory"
+          role="tabpanel"
+          aria-labelledby="settings-tab-memory"
+          hidden={activeTab !== 'memory'}
+        >
+          <SectionCard title="AI 记忆" extra={<span className="hint">看得见、删得掉，个性化才敢用</span>}>
+            <MemoryPanel />
+          </SectionCard>
+          <SectionCard title="它是怎么运作的">
+            <p className="small muted" style={{ lineHeight: 1.85 }}>
+              每次会话结束会异步写一条情景摘要；蒸馏（每天至多一次）从情景里提炼稳定事实与教学策略，
+              由确定性规则合并：新旧一致就上调置信度，冲突就以新替旧并把置信度重置回一半。
+              删除的条目立刻生效；90 天没被命中的情景会自动归档。
+            </p>
           </SectionCard>
         </div>
       ) : null}

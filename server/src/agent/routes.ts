@@ -28,8 +28,9 @@ import { spokenUnitCount } from './adapters/units';
 import { resolveTtsFile } from './adapters/media';
 import { getAgentRuntime, reloadAgentRuntime } from './adapters/inprocess';
 import { runAgent, type AgentRequest } from './core';
-import { getDailyPlan, getOrCreateDailyPlan } from './memory/planner';
-import { recordEvent } from './memory/store';
+import { getDailyPlan, getOrCreateDailyPlan, markPlanTaskDone } from './memory/planner';
+import { planCompletion7, recordEvent } from './memory/store';
+import { clearEpisodes, deleteEpisode, deleteSemanticFact, memorySnapshot } from './memory/distill';
 import { LearnerPatchSchema, type AgentRun } from './protocols';
 import { SessionOrchestrator } from './session/orchestrator';
 import type { LangCode } from './types';
@@ -327,6 +328,72 @@ agentRouter.post(
     );
     logger.info('daily plan requested', { date: plan.date, created, source: plan.source });
     res.json({ plan, created });
+  }),
+);
+
+const PlanTaskDoneSchema = z.object({
+  /** tasks 数组下标 */
+  index: z.number().int().min(0).max(20),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  userId: z.string().max(60).default('local'),
+});
+
+/** 勾选计划任务完成（幂等：重复勾选不再记事件）→ 完成率进画像，影响次日配额 */
+agentRouter.post(
+  '/agent/daily-plan/task-done',
+  asyncHandler(async (req, res) => {
+    const input = parseBody(PlanTaskDoneSchema, req.body ?? {});
+    const plan = markPlanTaskDone(scopedUserId(input.userId), input.index, { date: input.date });
+    if (!plan) throw new NotFoundError('今天没有这个计划任务');
+    res.json({ plan });
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// AI 记忆：透出与主权（设计文档 §5.3）—— 用户看得见、删得掉，个性化才敢用
+// ---------------------------------------------------------------------------
+
+agentRouter.get(
+  '/agent/memory',
+  asyncHandler(async (req, res) => {
+    const lang = typeof req.query.lang === 'string' && req.query.lang ? req.query.lang : 'en';
+    const userId = scopedUserId('local');
+    res.json({
+      memory: memorySnapshot(userId, lang, planCompletion7(userId)),
+    });
+  }),
+);
+
+/** 删一条语义记忆：画像里这条事实立刻消失（下次蒸馏才可能重新长出来） */
+agentRouter.delete(
+  '/agent/memory/semantic',
+  asyncHandler(async (req, res) => {
+    const key = queryString(req.query.key);
+    if (!key) throw new ValidationError('缺少要删除的记忆 key');
+    const ok = deleteSemanticFact(scopedUserId('local'), queryString(req.query.lang) ?? 'en', key);
+    if (!ok) throw new NotFoundError('没有这条语义记忆');
+    res.json({ ok: true });
+  }),
+);
+
+/** 删一条情景记忆；?all=1 清空全部（物理删除，语义记忆不动） */
+agentRouter.delete(
+  '/agent/memory/episodes',
+  asyncHandler(async (req, res) => {
+    const userId = scopedUserId('local');
+    const lang = queryString(req.query.lang) ?? 'en';
+    if (req.query.all === '1') {
+      res.json({ ok: true, cleared: clearEpisodes(userId, lang) });
+      return;
+    }
+    const id = queryString(req.query.id);
+    if (!id) throw new ValidationError('缺少要删除的情景 id，或用 all=1 清空');
+    const ok = deleteEpisode(userId, lang, id);
+    if (!ok) throw new NotFoundError('这条情景记忆不存在');
+    res.json({ ok: true });
   }),
 );
 

@@ -634,6 +634,7 @@ interface PlanPatchPayload {
     starter: string;
     encourage: string;
     kind?: string;
+    doneAt?: string;
   }>;
 }
 
@@ -659,6 +660,31 @@ const PLAN_KIND_LABEL: Record<string, string> = {
 function PlanPane({ data }: { data: PlanPatchPayload }) {
   const tasks = Array.isArray(data?.tasks) ? data.tasks : [];
   const totalMinutes = tasks.reduce((sum, task) => sum + (task.minutes ?? 0), 0);
+  // 勾选完成（R-007 回流）：服务端记 doneAt → 完成率进画像，影响次日配额松紧。
+  // 本地即时反馈，失败不阻塞展示。
+  const [doneSet, setDoneSet] = useState<Set<number>>(
+    () => new Set(tasks.map((task, index) => (task.doneAt ? index : -1)).filter((index) => index >= 0)),
+  );
+  const [marking, setMarking] = useState<number | null>(null);
+
+  const markDone = async (index: number) => {
+    if (doneSet.has(index) || marking !== null) return;
+    setMarking(index);
+    const optimistic = new Set(doneSet);
+    optimistic.add(index);
+    setDoneSet(optimistic);
+    try {
+      await api.agentDailyPlanTaskDone(index, data?.date);
+    } catch {
+      const rollback = new Set(doneSet);
+      rollback.delete(index);
+      setDoneSet(rollback);
+    } finally {
+      setMarking(null);
+    }
+  };
+
+  const doneCount = doneSet.size;
 
   return (
     <div className="diff-pane">
@@ -666,6 +692,7 @@ function PlanPane({ data }: { data: PlanPatchPayload }) {
         <div className="diff-score-top">
           {data?.goal ? <span className="chip chip-accent">{data.goal}</span> : null}
           <span className="hint">
+            {tasks.length > 0 ? `已完成 ${doneCount}/${tasks.length} · ` : ''}
             {tasks.length} 项 · 约 {totalMinutes} 分钟
           </span>
         </div>
@@ -675,31 +702,43 @@ function PlanPane({ data }: { data: PlanPatchPayload }) {
         <p className="hint">今天的候选池是空的 —— 先做一次批改或在复习页评几张卡，明天就有据可排了。</p>
       ) : (
         <ul className="diff-items">
-          {tasks.map((task, index) => (
-            <li key={`${task.title}-${index}`} className="diff-item is-style">
-              <div className="diff-item-head">
-                <span className="chip">{PLAN_KIND_LABEL[task.kind ?? ''] ?? '任务'}</span>
-                <span className="chip">{task.minutes} 分钟</span>
-              </div>
-              <div className="diff-lines">
-                <div className="diff-line is-after">
-                  <span className="diff-tag">{index + 1}</span>
-                  <span>{task.title}</span>
+          {tasks.map((task, index) => {
+            const done = doneSet.has(index);
+            return (
+              <li key={`${task.title}-${index}`} className={`diff-item ${done ? 'is-style' : 'is-should-fix'}`}>
+                <div className="diff-item-head">
+                  <span className="chip">{PLAN_KIND_LABEL[task.kind ?? ''] ?? '任务'}</span>
+                  <span className="chip">{task.minutes} 分钟</span>
+                  {done ? <span className="chip chip-ok">已完成</span> : null}
                 </div>
-              </div>
-              {task.reason ? <p className="diff-reason">为什么是它：{task.reason}</p> : null}
-              {task.starter ? <p className="diff-reason">{task.starter}</p> : null}
-              {task.encourage ? <p className="hint">{task.encourage}</p> : null}
-            </li>
-          ))}
+                <div className="diff-lines">
+                  <div className="diff-line is-after">
+                    <span className="diff-tag">{index + 1}</span>
+                    <span style={done ? { textDecoration: 'line-through', opacity: 0.65 } : undefined}>{task.title}</span>
+                  </div>
+                </div>
+                {task.reason ? <p className="diff-reason">为什么是它：{task.reason}</p> : null}
+                {task.starter ? <p className="diff-reason">{task.starter}</p> : null}
+                {task.encourage ? <p className="hint">{task.encourage}</p> : null}
+                {!done ? (
+                  <button className="btn btn-sm" disabled={marking === index} onClick={() => void markDone(index)}>
+                    {marking === index ? '记录中…' : '做完勾一下'}
+                  </button>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       )}
+      {tasks.length > 0 && doneCount === tasks.length ? (
+        <div className="banner">今天的计划全部完成 —— 明天的候选池会记住这份节奏。</div>
+      ) : null}
       {data?.source === 'rule' ? (
         <p className="hint">
           这份计划是纯规则模板排的（模型这会儿没应答）—— 选题与配额本来就是规则算的，只少了句串场话。
         </p>
       ) : (
-        <p className="hint">任务与配额由规则引擎按你的错题调度与正确率算出，模型只负责把话说顺。</p>
+        <p className="hint">任务与配额由规则引擎按你的错题调度、正确率与近 7 日完成率算出，模型只负责把话说顺。</p>
       )}
     </div>
   );
