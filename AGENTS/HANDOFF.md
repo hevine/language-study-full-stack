@@ -49,6 +49,25 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 
 ## 交接卡
 
+### [B-003] 通用批跑器 runTasks（任务 JSONL → 池调度 → 结果 JSONL）
+- 状态：**待验收**
+- 上游：Trae → 下游：B-004/B-005 补题管线直接使用
+- 分支 / 工作区：`feat/B-003-run-tasks`（基于 feat/B-002-en-enhanced；未合 main）
+- 契约
+  - 范围：`scripts/batch/runTasks.ts` 新增；行协议与 buildQuestionTasks/importQuestions 对齐——任务行 `{id, system, user, meta?, maxTokens?, temperature?}` → 结果行 `{id, ok, value?, meta?, error?}`
+  - 边界：领域校验不在这层（import 脚本负责）；runner 只管调度/并发/续跑/记账/token 台账
+  - 验收标准：见 TASKS.md B-003
+- 使用
+  ```
+  npx tsx scripts/batch/runTasks.ts --tasks scripts/batch/out/questions-tasks-en.jsonl [--concurrency 3] [--limit N] [--max-tokens 2000] [--delay 0]
+  ```
+  结果默认写到把 `-tasks-` 换成 `-result-` 的同名文件；中断后重跑同一命令即续跑（已有 ok 行自动跳过，ok:false 行会重试）。
+- 交付物 / 证据
+  - typecheck 0 错；冒烟实测：3 任务并发跑完（Σ4741 tok，逐行打印 `智谱 GLM glm-5.3-flash · +N tok（Σ…）`）；重跑同一命令「已完成跳过 3 · 本次待跑 0」0 消耗
+  - 协议互通：结果行 value 恰为 importQuestions 期望字段（stem/options/answerIdx/explanation/difficulty）；`importQuestions --dry` 解析 3 行全部通过格式校验（仅因冒烟假 pointId 按「知识点不存在」拒收，符合预期）
+  - 失败路径：chatJson 保证「JSON 对象或抛错」（纯文本会被包成 `{response}`），ok:false 主要覆盖无线路/上游错误；无可用线路时整批中止并保留已写结果
+- 备注：本批跑器与预生成脚本共用 chatJson 单出口，自动「快过期包优先 + 到期停线」。
+
 ### [B-001] 长难句译文预生成（教材全单元批量写永久缓存，烧 12-05 到期资源包）
 - 状态：**进行中（全量批跑后台执行，预计 ~2h；脚本已交付）**
 - 上游：Trae（用户需求：到期前把智谱包额度烧在刀刃上）→ 下游：无（跑完即收益）
