@@ -811,6 +811,7 @@ export default function SettingsPage() {
                         {isEnv ? <span className="key-tag">环境变量 · 只读</span> : null}
                         {!key.persist && !isEnv ? <span className="key-tag">不落盘</span> : null}
                         {!key.enabled ? <span className="key-tag">已停用</span> : null}
+                        {key.packStopped ? <span className="key-tag">包已过期 · 停止调度</span> : null}
                       </div>
 
                       <div className="key-meta">
@@ -1055,7 +1056,7 @@ export default function SettingsPage() {
 
           <SectionCard
             title="资源包 · 余量与到期"
-            extra={<span className="hint">预计余量按本系统真实消耗估算，平台控制台为准 · 快过期的包优先消耗</span>}
+            extra={<span className="hint">预计余量按本系统真实消耗估算，平台控制台为准 · 快过期的包优先消耗 · 到期后其模型线路停止调度（不走按量计费）</span>}
           >
             {packs.length === 0 ? (
               <div className="key-empty">
@@ -1076,7 +1077,9 @@ export default function SettingsPage() {
                           <span className="key-label">{pack.label}</span>
                           <code>{pack.model === '*' ? '所有基础模型' : pack.model}</code>
                           {pack.urgent ? <span className="key-tag">快到期 · 优先消耗</span> : null}
-                          {pack.expired ? <span className="key-tag">已过期</span> : null}
+                          {pack.expired ? (
+                            <span className="key-tag">{pack.model === '*' ? '已过期' : '已过期 · 该模型线路已停止调度'}</span>
+                          ) : null}
                           {!pack.enabled ? <span className="key-tag">已停用</span> : null}
                         </div>
 

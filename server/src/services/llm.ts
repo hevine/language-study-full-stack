@@ -226,13 +226,21 @@ export function lineDispatchPreview(): LineDispatchView[] {
       const caps = capabilitiesOf(key.model, key.providerId, { lastError: key.lastError });
       const accepted = rule.accept(caps);
       const deferred = accepted && Boolean(rule.deferAlwaysThinking) && caps.thinking === 'always';
-      const decision: LineDecision = !accepted ? 'excluded' : deferred ? 'deferred' : 'active';
+      const decision: LineDecision = key.packStopped
+        ? 'excluded'
+        : !accepted
+          ? 'excluded'
+          : deferred
+            ? 'deferred'
+            : 'active';
       const note =
-        decision === 'excluded'
-          ? `不参与：${caps.reason}`
-          : decision === 'deferred'
-            ? `可用但垫后：${caps.reason}，只能降推理档`
-            : `参与：${caps.reason}`;
+        key.packStopped
+          ? '不参与：该模型的资源包已全部过期/耗尽，停止调度以免按量计费'
+          : decision === 'excluded'
+            ? `不参与：${caps.reason}`
+            : decision === 'deferred'
+              ? `可用但垫后：${caps.reason}，只能降推理档`
+              : `参与：${caps.reason}`;
       return {
         label: key.label,
         model: key.model,

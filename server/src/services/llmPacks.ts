@@ -279,3 +279,16 @@ export function urgentExpiryMs(model: string): number {
   }
   return earliest;
 }
+
+/**
+ * 停用判定：某模型的「显式」资源包（精确写了模型名的，非 '*'）全部过期/耗尽/停用时，
+ * 该模型的号池线路应停止调度——包没了还继续调用，就会掉进平台钱包按量计费。
+ * 预估余量为 0 也算停：估完继续打就是纯花钱，等用户「校正余量」后自动复活。
+ * 通用包（'*'）表达不了平台归属，不参与停用判定，只做余量展示与紧迫度排序。
+ */
+export function isModelPackStopped(model: string): boolean {
+  if (!model || model === '*') return false;
+  const explicit = packViews().filter((pack) => pack.model === model);
+  if (explicit.length === 0) return false;
+  return !explicit.some((pack) => pack.enabled && !pack.expired && pack.remainingTokens > 0);
+}
