@@ -64,7 +64,7 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
   - 数据：§6 已全量录入——方舟 13 线路+14 包（到期 2027-06-03）、百炼 10 线路+10 包（2027-02-04）；小时额度按 §2 契约折算为秒（20h=72000s）
 - 备注（坑、待确认项）：
   1. **方舟 Key 已由用户轮换**（22:57 面板粘贴新 Key），llm 测通实测通过（200/1.7s）；百炼 Key 用户 22:59 录入，qwen3.8-max 测通通过（200/2.4s）——百炼 4 条 llm 线路现已进入 dispatch（priority 300+，垫底不抢流量）。
-  2. **方舟 embedding/TTS/ASR 待 ep-xxx**：按模型名直连 404 InvalidEndpointOrModel——免费额度模型绑定推理接入点，需用户在方舟控制台拿 `ep-xxx` 后改线路「模型名」字段（大小写已试过，非大小写问题）。
+  2. **方舟语音（TTS/ASR）待语音专属 Key**：探针已按官方格式改走 openspeech 网关（`116dcfd`），实测方舟 API Key 在语音网关 401/403——语音体系 Key 与 ark Key 不互通，需 Agent Plan 专属 Key 或新版语音控制台签发；拿到后在 5 条语音线路用「线路级 Key 覆盖」粘贴。**方舟 embedding 另需 ep-xxx**（模型名直连 404，非大小写问题）。
   3. **腾讯 tokenHub 已录入**（SPEC §6 已更新）：deepseek-v4.1-flash-1017 / glm-5.3 各 100 万 token（llm, prio 400/410）+ hy-3d-3.6 / hy-3d-polygen-image-3.0 各 100 积分（3d, **unit=credit 新单位**，仅观测），到期 2027-12-03；Key 未录，线路全部「缺 Key」不进调度，粘贴 Key 后 llm 两条自动入池。
   4. **Modal 遮挡修复**（67bcd0c）：ui-kit Modal 不走 portal，放进 GlassPanel（backdrop-filter）会被兄弟面板盖住；适配层已统一 portal 到 body。**用户浏览器需 Cmd+Shift+R 强刷一次**（bundle 已换 index-wSBmgL5R.js）。
   5. 二进制迭代多份（bin/lingua-ops=0.2.1、-0.2.2、-0.2.2-r2/r3，**线上=-r4**），rm/mv 受本机删除保护拦不了清理，验收合并后手动删旧的。

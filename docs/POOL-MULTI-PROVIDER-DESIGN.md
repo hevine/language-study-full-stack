@@ -136,9 +136,14 @@
 
 > **2026-12-03 实测补充**：①三平台 Key 均已由用户在面板录入（方舟 Key 已轮换）；
 > 方舟 llm（glm-5-4-261123）与百炼 llm（qwen3.8-max）测通真实通过。②方舟的
-> embedding / TTS / ASR 模型按名称直连返回 404 `InvalidEndpointOrModel.NotFound`
+> embedding 模型按名称直连返回 404 `InvalidEndpointOrModel.NotFound`
 > ——方舟免费额度类模型绑定**推理接入点**，需在方舟控制台创建后把线路的
 > 「模型名」改成 `ep-xxx` 接入点 ID（面板线路编辑即可，无需改代码）。
+> ③方舟 TTS/ASR 走豆包语音网关（openspeech.bytedance.com，X-Api-Key +
+> X-Api-Resource-Id，探针已按官方格式实现，见 `internal/pool/probe.go`）；
+> 实测方舟 API Key 在该网关权威报 401/403——**语音体系需要单独的语音专属
+> Key**（Agent Plan 专属 Key 或新版语音控制台签发）。拿到后在 5 条 TTS/ASR
+> 线路上用「线路级 Key 覆盖平台 Key」粘贴即可，无需改数据模型。
 
 ## 7. 语音真接入（P5/P6，单独排期）
 
