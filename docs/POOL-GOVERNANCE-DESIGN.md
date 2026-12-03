@@ -166,6 +166,9 @@ languageTV
 - baodian 设置页池编辑摘除（只读 + 跳转治理台）；本地 keyPool 冻结为离线兜底
 - 验收：baodian 内已无池写入口；README/文档更新「池在治理台维护」
 
+### P4–P6 · 多平台池与语音接入（延伸）
+- 平台 tab / 统一 Key / 全模态测通 / 多单位额度 / TTS·ASR 真接入，SPEC 见 `docs/POOL-MULTI-PROVIDER-DESIGN.md`
+
 ## 9. 风险与降级
 
 | 风险 | 对策 |
