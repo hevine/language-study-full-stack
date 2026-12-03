@@ -27,7 +27,6 @@
 
 ---
 
-## 隔离约定（写每次交接前先看）
 
 防止两个 AI 同时改同一个工作区导致互相覆盖。
 
@@ -49,6 +48,27 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 ---
 
 ## 交接卡
+
+### [R-013] 多平台池 P4：治理台 provider 注册表 + 平台 tab + 全模态测通
+- 状态：已交付（待验收）
+- 上游：Trae → 下游：人（验收后合 main）
+- 分支 / 工作区：lingua-ops `feat/P4-multi-provider` @ `7fed924`（基于 P0 修复分支 a8e519b，**未合 main**）；线上已跑 `bin/lingua-ops-0.2.2-r2`（后台 shell，8787）
+- 契约
+  - 范围：SPEC `docs/POOL-MULTI-PROVIDER-DESIGN.md` §2/§3/§4/§5/§6 + §8 P4 验收
+  - 边界：不改调度算法语义（chat dispatch 与 P1 一致）；非 token 包只观测不扣减；语音真接入是 P5/P6
+  - 接口：`GET/POST /api/pool/providers`、`PATCH /api/pool/providers/{id}`、`PUT /api/pool/providers/{id}/key`（空串=清除）、`DELETE`（有引用 409）、`POST /api/pool/lines/{id}/test {generate?}`；usage 预留 `unit/amount`
+  - 验收标准：SPEC §8 P4 五条（见 TASKS R-013）
+- 交付物
+  - 改动文件：lingua-ops `internal/pool/{pool,scheduler,usage,api,pool_test}.go`、新增 `internal/pool/probe.go`、`web/src/{api/types.ts,api/client.ts,pages/Pool.tsx}`、构建产物 `internal/webui/dist/*`（12 文件，+1711/−188）
+  - 证据：go vet+test 全绿（新增 TestProviderKeyFallback/TestNonLLMLinesExcluded/TestNonTokenPackObservationOnly/TestProbesAgainstLocalServer 等）；v1→v2 自动迁移实测；智谱 llm 测通真实通过（200/907ms）；方舟全模态探针到达方舟并权威报 401；dispatch 实测 9 候选顺序与 P1 一致、非 llm 全排除、stoppedModels 空；重启后 providers/lines/packs/lastTest/密文全部保持（落盘 `v1:` 密文非明文）；浏览器 3 项 PASS（tab 过滤/模态 chip+测通按钮/观测中徽章+缺 Key 标记）
+  - 数据：§6 已全量录入——方舟 13 线路+14 包（到期 2027-06-03）、百炼 10 线路+10 包（2027-02-04）；小时额度按 §2 契约折算为秒（20h=72000s）
+- 备注（坑、待确认项）：
+  1. **方舟 Key 无效**：用户在对话里给的 Key 方舟返回 401 "The API key doesn't exist"（可能已轮换）。已按 SPEC §6 把它经面板入口加密落盘（6b5••••2aa8）——建议在方舟控制台重新生成后从面板「更换统一 Key」粘贴，并作废旧 Key。
+  2. 百炼 Key 未录入：面板百炼 tab 全部线路标「缺 Key」、不参与调度；粘贴 Key 后自动接入。
+  3. 方舟 llm 两条线（glm-5-4 / deepseek 经济版）priority=100/110，排在智谱/混元之后；Key 无效期每日最多浪费 1 次调用即进 24h 冷却，可接受；介意可先在面板停用。
+  4. 二进制迭代了三份（bin/lingua-ops=0.2.1、-0.2.2、-0.2.2-r2=线上），rm/mv 受本机删除保护拦截没法清理，验收合并后可手动删除前两份。
+  5. 「测通平台 Key」按钮按 SPEC 对该平台任一 llm 线路跑 chat 探针；image 真生成勾选框在 API 已支持（`generate:true`），面板本期未放（避免误烧额度）。
+
 
 <!-- 以下是完整示例，可保留作为写法参考。 -->
 
