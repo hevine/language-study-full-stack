@@ -50,9 +50,9 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 ## 交接卡
 
 ### [R-016] 池追加讯飞星辰（新用户 1B token + 8 个限时免费模型；modality 新增 reranker）
-- 状态：**已交付（待验收）**
-- 上游：Trae → 下游：人（验收后合 main）
-- 分支 / 工作区：lingua-ops `feat/R-016-xfyun-xinghuo` @ `3ad3766`（基于 main e47f2cb）；线上已跑 `bin/lingua-ops-0.2.2-r7`（8787）
+- 状态：**已验收（用户确认，已合入 lingua-ops main @ `ed07132`；origin/main 待推送同步）**
+- 上游：Trae → 下游：无
+- 分支 / 工作区：lingua-ops `feat/R-016-xfyun-xinghuo` @ `3ad3766` 已合并（基于 main e47f2cb）；线上已跑 `bin/lingua-ops-0.2.2-r7`（8787）
 - 内容：①provider 讯飞星辰（openai 兼容，spark-api-open.xf-yun.com/v1，Key/APIPassword 待用户面板粘贴）；②9 线路（priority 500-580：spark-x2.6、X2.6-4B/1.7B、X2.5-4B、PaddleOCR-VL-1.6、DeepSeek-OCR、HunyuanOCR=llm；Qwen3-Embedding-8B=embedding；Qwen3-Reranker-8B=**新模态 reranker**）+ 9 包（新用户 1B token 到期 2027-01-04 不开通后付费；8 个限时免费包占位 999.9万 token 到期 2026-12-31）；③modality=reranker：校验/探针（零额度 Key 校验）/面板徽标，永不进 chat dispatch
 - 证据：go vet+test 全绿；前端重构建（index-B_8MZFJt.js）；API 录入 9+9 全成；dispatch 实测星辰 9 线全部隔离（缺 Key）；既有平台行为不变
 - 备注：
