@@ -59,6 +59,7 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
   1. **讯飞 Key（APIPassword）未录**——面板讯飞星辰 tab 统一 Key 入口粘贴后 llm/embedding 线路自动进调度；星辰 MaaS 托管模型（Qwen/Paddle 等）的实际推理 endpoint 若非 spark-api-open 域，需按线路编辑 baseUrl
   2. 限时免费包的 9,999,999 是**占位额度**（面板可见「免费期平台限速限量」备注），到期停线才是真约束
   3. 运行时观察（非本任务引入）：zhipu glm-5.3-flashx 因包耗尽/到期已被 R-010 自动停线（设计行为）；tokenHub Key 用户已粘贴，2 条 llm 已进调度
+  4. **embedding-vision ep 进展**（12-04）：用户建了 ep-20261204112459-sbw72 并已配到线路；探针修正为 vision 走 /embeddings/multimodal（lingua-ops main @ `7d1174a`）；实测仍 400 "requested model doubao-embedding-vision-251215 not valid"——ep 已被解析但该模型版本账号下不可调用，待用户核验：控制台区域=华北北京、接入点状态=健康、开通管理里 Doubao-embedding-vision 已开通；**文本向量（embedding/-large）的 ep 无此坑，建好发来即通**
 
 ### [R-013] 多平台池 P4：治理台 provider 注册表 + 平台 tab + 全模态测通
 - 状态：**已验收（用户确认，已合入 lingua-ops main @ `e47f2cb`，含 P0 调度排序修复；origin/main 已同步至 `e47f2cb`）**
