@@ -208,20 +208,32 @@ export function getDailyPlan(userId: string, date = todayISO()): DailyPlan | nul
   return row ? rowToPlan(row) : null;
 }
 
+/**
+ * 话术字数上限（字）。输出越短越省 token，也越不容易越过 max_tokens 触发「整段重发」。
+ * 故意不在 zod 里设 max：模型偶尔写超时，本地截断即可，
+ * 校验失败会再花一次调用去「修复」，反而更贵。
+ */
+const VOICE_LIMIT = { goal: 40, intro: 120, starter: 80, encourage: 40 } as const;
+
 const PlanVoiceSchema = z.object({
-  goal: z.string().max(120).default(''),
-  intro: z.string().max(500).default(''),
+  goal: z.string().default(''),
+  intro: z.string().default(''),
   tasks: z
     .array(
       z.object({
         index: z.number().int().min(0),
-        starter: z.string().max(300).default(''),
-        encourage: z.string().max(200).default(''),
+        starter: z.string().default(''),
+        encourage: z.string().default(''),
       }),
     )
     .max(8)
     .default([]),
 });
+
+function clampVoice(text: string, max: number): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  return clean.length > max ? clean.slice(0, max) : clean;
+}
 
 function templateTask(candidate: Candidate, index: number): DailyPlanTask {
   const starters: Record<Candidate['kind'], string> = {
@@ -276,57 +288,76 @@ export async function getOrCreateDailyPlan(
   let intro = '';
   let tasks = quota.map(templateTask);
 
-  try {
-    const memory = memoryContext(userId, lang, { episodeLimit: 3 });
-    const voice = await deps.llm.json({
-      system: [
-        '你是外语备考教练。用户今日的练习候选已经由规则引擎选好，每项带「为什么选它」。',
-        '你的任务只有三件事：一句话说清今日目标；用一两句话串起任务顺序；给每个任务写一句引导问题和一句鼓励。',
-        '禁止增删或替换任务，禁止改写任务标题与理由，禁止编造用户数据。全部用中文，语气自然不夸张。',
-        '「教学策略」是过去蒸馏出的、对这个学生有效的方式，编排话术时遵循它（例如「先提示后答案」「中文讲解+英文例句」）。',
-      ].join('\n'),
-      user: JSON.stringify({
-        date,
-        近7日正确率: profile.acc7Overall,
-        到期错题数: profile.dueCards,
-        近7日计划完成率: profile.planCompletion7,
-        语义记忆: memory.facts,
-        教学策略: memory.teaching,
-        candidates: quota.map((item, index) => ({ index, title: item.title, reason: item.reason, minutes: item.minutes })),
-      }),
-      schema: PlanVoiceSchema,
-      temperature: 0.4,
-      maxTokens: 900,
-      profile: 'interactive',
-      tag: 'workbench.plan.voice',
-    });
-    // 只有模型真的贡献了话术才认 llm：空应答老实标回 rule，别把模板吹成模型编排
-    let contributed = false;
-    if (voice.data.goal.trim()) {
-      goal = voice.data.goal.trim();
-      contributed = true;
-    }
-    if (voice.data.intro.trim()) {
-      intro = voice.data.intro.trim();
-      contributed = true;
-    }
-    for (const patch of voice.data.tasks) {
-      const task = tasks[patch.index];
-      if (!task) continue;
-      if (patch.starter.trim()) {
-        task.starter = patch.starter.trim();
+  // 候选只有 bootstrap（新用户/无数据）时，模板已经说清楚了，不值得再花一次模型调用
+  const needsVoice = quota.some((item) => item.kind !== 'bootstrap');
+  if (needsVoice) {
+    try {
+      const memory = memoryContext(userId, lang, { episodeLimit: 3 });
+      const ruleIds = [...new Set(quota.map((item) => item.ruleId).filter((id): id is string => Boolean(id)))];
+      // 只喂与候选知识点匹配的记忆：无关条目既占 token，也会让话术跑偏
+      const relevantFacts = memory.facts
+        .filter((fact) => ruleIds.some((ruleId) => fact.key.includes(ruleId) || fact.value.includes(ruleId)))
+        .slice(0, 3);
+      const relevantTeaching = memory.teaching
+        .filter((tip) => ruleIds.some((ruleId) => tip.includes(ruleId)))
+        .slice(0, 3);
+      const voice = await deps.llm.json({
+        system: [
+          '你是外语备考教练。用户今日的练习候选已经由规则引擎选好，每项带「为什么选它」。',
+          '你的任务只有三件事：一句话说清今日目标；用一两句话串起任务顺序；给每个任务写一句引导问题和一句鼓励。',
+          '禁止增删或替换任务，禁止改写任务标题与理由，禁止编造用户数据。全部用中文，语气自然不夸张。',
+          '「教学策略」是过去蒸馏出的、对这个学生有效的方式，编排话术时遵循它（例如「先提示后答案」「中文讲解+英文例句」）。',
+          '篇幅必须克制：目标≤40字，开场≤120字，每个任务的 starter≤80字、encourage≤40字；宁短勿长。',
+        ].join('\n'),
+        user: JSON.stringify({
+          date,
+          近7日正确率: profile.acc7Overall,
+          到期错题数: profile.dueCards,
+          近7日计划完成率: profile.planCompletion7,
+          语义记忆: relevantFacts,
+          教学策略: relevantTeaching,
+          candidates: quota.map((item, index) => ({ index, title: item.title, reason: item.reason, minutes: item.minutes })),
+        }),
+        schema: PlanVoiceSchema,
+        temperature: 0.4,
+        maxTokens: 1400,
+        profile: 'interactive',
+        tag: 'workbench.plan.voice',
+      });
+      // 只有模型真的贡献了话术才认 llm：空应答老实标回 rule，别把模板吹成模型编排
+      let contributed = false;
+      const voiceGoal = clampVoice(voice.data.goal, VOICE_LIMIT.goal);
+      if (voiceGoal) {
+        goal = voiceGoal;
         contributed = true;
       }
-      if (patch.encourage.trim()) {
-        task.encourage = patch.encourage.trim();
+      const voiceIntro = clampVoice(voice.data.intro, VOICE_LIMIT.intro);
+      if (voiceIntro) {
+        intro = voiceIntro;
         contributed = true;
       }
+      for (const patch of voice.data.tasks) {
+        const task = tasks[patch.index];
+        if (!task) continue;
+        const starter = clampVoice(patch.starter, VOICE_LIMIT.starter);
+        const encourage = clampVoice(patch.encourage, VOICE_LIMIT.encourage);
+        if (starter) {
+          task.starter = starter;
+          contributed = true;
+        }
+        if (encourage) {
+          task.encourage = encourage;
+          contributed = true;
+        }
+      }
+      if (contributed) source = 'llm';
+    } catch (err) {
+      // LLM 只负责说话：说不出来就模板兜底，计划照常生成
+      logger.warn('计划话术生成失败，模板兜底', { userId, err: (err as Error).message });
+      intro = '模型这会儿没应答，先用规则模板排好了任务 —— 内容一样，少了句人话。';
     }
-    if (contributed) source = 'llm';
-  } catch (err) {
-    // LLM 只负责说话：说不出来就模板兜底，计划照常生成
-    logger.warn('计划话术生成失败，模板兜底', { userId, err: (err as Error).message });
-    intro = '模型这会儿没应答，先用规则模板排好了任务 —— 内容一样，少了句人话。';
+  } else {
+    intro = '还没有你的学习记录，先完成这张起点卡，我就能按你的薄弱项排计划。';
   }
   if (!intro) intro = '按顺序做，每项都带为什么选它的理由。';
 
