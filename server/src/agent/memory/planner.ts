@@ -201,10 +201,11 @@ function rowToPlan(row: PlanRow): DailyPlan {
   };
 }
 
-export function getDailyPlan(userId: string, date = todayISO()): DailyPlan | null {
+/** 必须带语种查：同一天日/英/韩各有一份计划，不能因为「同一天」就把别的语种计划端出来 */
+export function getDailyPlan(userId: string, lang: string, date = todayISO()): DailyPlan | null {
   const row = db
-    .prepare('SELECT * FROM daily_plans WHERE user_id = ? AND date = ?')
-    .get(userId, date) as PlanRow | undefined;
+    .prepare('SELECT * FROM daily_plans WHERE user_id = ? AND lang = ? AND date = ?')
+    .get(userId, lang, date) as PlanRow | undefined;
   return row ? rowToPlan(row) : null;
 }
 
@@ -265,7 +266,7 @@ export async function getOrCreateDailyPlan(
   opts?: { date?: string },
 ): Promise<{ plan: DailyPlan; created: boolean }> {
   const date = opts?.date ?? todayISO();
-  const existing = getDailyPlan(userId, date);
+  const existing = getDailyPlan(userId, lang, date);
   if (existing) return { plan: existing, created: false };
 
   const profile = aggregateProfile(userId, lang);
@@ -386,9 +387,14 @@ export async function getOrCreateDailyPlan(
  * 勾选计划任务完成（§3.4 回流）：写回 tasks JSON + plan.task.done 事件。
  * 幂等：重复勾选同一项只记一次事件。
  */
-export function markPlanTaskDone(userId: string, index: number, opts?: { date?: string }): DailyPlan | null {
+export function markPlanTaskDone(
+  userId: string,
+  lang: string,
+  index: number,
+  opts?: { date?: string },
+): DailyPlan | null {
   const date = opts?.date ?? todayISO();
-  const plan = getDailyPlan(userId, date);
+  const plan = getDailyPlan(userId, lang, date);
   if (!plan) return null;
   const task = plan.tasks[index];
   if (!task) return null;
@@ -597,6 +603,7 @@ export async function* runIntent(
         renderer: 'plan-pane',
         title: '今日计划',
         data: {
+          lang: plan.lang,
           date: plan.date,
           goal: plan.goal,
           intro: plan.intro,

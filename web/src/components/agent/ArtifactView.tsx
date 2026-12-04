@@ -623,6 +623,7 @@ function GenericPane({ artifact }: { artifact: AgentArtifact }) {
 // ---------------------------------------------------------------------------
 
 interface PlanPatchPayload {
+  lang?: string;
   date?: string;
   goal?: string;
   intro?: string;
@@ -674,7 +675,7 @@ function PlanPane({ data }: { data: PlanPatchPayload }) {
     optimistic.add(index);
     setDoneSet(optimistic);
     try {
-      await api.agentDailyPlanTaskDone(index, data?.date);
+      await api.agentDailyPlanTaskDone(index, data?.lang ?? 'en', data?.date);
     } catch {
       const rollback = new Set(doneSet);
       rollback.delete(index);

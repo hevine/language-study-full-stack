@@ -1105,10 +1105,10 @@ export const api = {
 
   agentScenes: () => request<AgentScenesResponse>('/agent/scenes', {}, 0),
 
-  /** 今日计划：入口卡先查；没有计划时 plan 为 null */
-  agentDailyPlanGet: (date?: string) =>
+  /** 今日计划：按语种查（同日多语种各一份）；没有该语种计划时 plan 为 null */
+  agentDailyPlanGet: (lang: string, date?: string) =>
     request<{ plan: DailyPlan | null }>(
-      `/agent/daily-plan${date ? `?date=${encodeURIComponent(date)}` : ''}`,
+      `/agent/daily-plan?lang=${encodeURIComponent(lang)}${date ? `&date=${encodeURIComponent(date)}` : ''}`,
       {},
       0,
     ),
@@ -1121,10 +1121,10 @@ export const api = {
     }, 0),
 
   /** 勾选计划任务完成（幂等）→ 完成率进画像，影响次日配额 */
-  agentDailyPlanTaskDone: (index: number, date?: string) =>
+  agentDailyPlanTaskDone: (index: number, lang: string, date?: string) =>
     request<{ plan: DailyPlan }>('/agent/daily-plan/task-done', {
       method: 'POST',
-      body: JSON.stringify({ index, ...(date ? { date } : {}) }),
+      body: JSON.stringify({ index, lang, ...(date ? { date } : {}) }),
     }, 0),
 
   /** AI 记忆快照：语义记忆 + 教学策略 + 情景时间线（设置页「AI 记忆」面板） */

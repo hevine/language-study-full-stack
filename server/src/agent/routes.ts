@@ -304,13 +304,15 @@ const DailyPlanSchema = z.object({
   userId: z.string().max(60).default('local'),
 });
 
-/** 工作台入口卡先查这里：有计划渲染计划，没有渲染「生成」按钮 */
+/** 工作台入口卡先查这里：有计划渲染计划，没有渲染「生成」按钮。必须按语种查，否则会拿到别的语种计划 */
 agentRouter.get(
   '/agent/daily-plan',
   asyncHandler(async (req, res) => {
     const raw = typeof req.query.date === 'string' ? req.query.date : '';
     const date = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : undefined;
-    res.json({ plan: getDailyPlan(scopedUserId('local'), date) });
+    const rawLang = typeof req.query.lang === 'string' ? req.query.lang : '';
+    const lang = rawLang === 'ja' || rawLang === 'ko' ? rawLang : 'en';
+    res.json({ plan: getDailyPlan(scopedUserId('local'), lang, date) });
   }),
 );
 
@@ -334,6 +336,8 @@ agentRouter.post(
 const PlanTaskDoneSchema = z.object({
   /** tasks 数组下标 */
   index: z.number().int().min(0).max(20),
+  /** 同日多语种各有一份计划：勾选必须指明是哪一份 */
+  lang: z.enum(['en', 'ja', 'ko']).default('en'),
   date: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -346,7 +350,7 @@ agentRouter.post(
   '/agent/daily-plan/task-done',
   asyncHandler(async (req, res) => {
     const input = parseBody(PlanTaskDoneSchema, req.body ?? {});
-    const plan = markPlanTaskDone(scopedUserId(input.userId), input.index, { date: input.date });
+    const plan = markPlanTaskDone(scopedUserId(input.userId), input.lang, input.index, { date: input.date });
     if (!plan) throw new NotFoundError('今天没有这个计划任务');
     res.json({ plan });
   }),

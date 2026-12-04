@@ -209,21 +209,37 @@ export default function AgentStudio() {
     refreshToday();
   }, [refreshHistory, refreshToday]);
 
-  /** 今日计划：进来先查一次，有就展示、没有就渲染入口卡（不预填任何内容） */
+  /**
+   * 今日计划跟语种走：同一天日/英/韩各有一份。
+   * 切语种后必须按当前语种重取；该语种当天还没有计划时在这里触发一次生成——
+   * 否则会把日语计划端到英语界面，用户会照着错的任务学。
+   */
   useEffect(() => {
     let alive = true;
+    setDailyPlan(null);
+    setPlanError(null);
+    setPlanLoading(true);
     api
-      .agentDailyPlanGet()
-      .then((res) => {
-        if (alive) setDailyPlan(res.plan);
+      .agentDailyPlanGet(language)
+      .then(async (res) => {
+        if (!alive) return;
+        if (res.plan) {
+          setDailyPlan(res.plan);
+          return;
+        }
+        const created = await api.agentDailyPlanCreate(language);
+        if (alive) setDailyPlan(created.plan);
       })
-      .catch(() => {
-        /* 查不到就当作没生成，入口卡照常渲染 */
+      .catch((err) => {
+        if (alive) setPlanError((err as Error).message);
+      })
+      .finally(() => {
+        if (alive) setPlanLoading(false);
       });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [language]);
 
   const generatePlan = async () => {
     setPlanLoading(true);
@@ -704,7 +720,9 @@ export default function AgentStudio() {
           <span className="hint">
             {dailyPlan
               ? `${dailyPlan.date} · ${dailyPlan.source === 'llm' ? '规则选题 · 模型编排' : '纯规则模板'}`
-              : '不自动生成 —— 你要了才有'}
+              : planLoading
+                ? '正在按当前语种生成…'
+                : '按当前语种生成'}
           </span>
         </div>
         <div className="studio-result-body">
@@ -717,6 +735,7 @@ export default function AgentStudio() {
                   renderer: 'plan-pane',
                   title: '今日计划',
                   data: {
+                    lang: dailyPlan.lang,
                     date: dailyPlan.date,
                     goal: dailyPlan.goal,
                     intro: dailyPlan.intro,
