@@ -147,6 +147,24 @@
 - Key（讯飞 APIPassword）未录：面板「讯飞星辰」tab 统一 Key 入口粘贴后，
   llm/embedding 线路自动进调度（reranker 仍仅面板管理）。
 
+### 硅基流动（siliconflow · openai 兼容 · https://api.siliconflow.cn/v1 · 2026-12-04 录入）
+
+| 模型 | 类型 | 额度 | unit | modality | 到期 |
+|---|---|---|---|---|---|
+| FunAudioLLM/SenseVoiceSmall | 语音识别 | 免费档（包占位 999.9万 字符） | char | asr | 2027-12-31（占位） |
+| FunAudioLLM/CosyVoice2-0.5B | 语音合成 | 赠金折算 ≤32万 字符（¥16 ÷ ¥0.05/千字符） | char | tts | 2027-03-04（注册 90 天占位） |
+| BAAI/bge-m3 | 向量 | 免费档（占位 999.9万） | char | embedding | 2027-12-31（占位） |
+
+- **语音优先录入**（用户指定）：SenseVoice（ASR·免费）+ CosyVoice2（TTS·赠金）
+  构成 P5 语音接入的硅基主力；OpenAI 兼容 `/audio/speech` 与
+  `/audio/transcriptions`，P4 探针直接可用；
+- 新用户赠金 **¥16**（官方 2026 口径，国内站），全平台共享——CosyVoice2 折算包
+  是上限口径，实际以账户余额为准；免费档 RPM 1000/分钟/模型；
+- fish-speech-1.5 / IndexTTS-2 在售（按 UTF-8 字节计价）与免费档 LLM
+  （Qwen3-8B 等）暂未录入，需要时面板补录；
+- Key（用户自填）：面板「硅基流动」tab 统一 Key 入口粘贴后，三条线路均
+  可测通；免费档占位日期仅为展示与停线兜底。
+
 ### 平台 Key
 
 - 火山方舟 Key：用户已在对话中提供，**由用户在面板「统一 Key」入口自行粘贴**（明文不过 git、不进日志）；

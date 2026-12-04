@@ -45,6 +45,7 @@
 | R-014 | 多平台池 P5：baodian 语音接入（TTS/ASR 可选火山云端线路、走池扣 char/second 额度、unit 上报） | Trae | 待认领 | SPEC §7/§8 P5——①baodian 用火山 TTS 合成真实音频、ASR 转写真实录音；②面板观测到字符/秒数扣减（观测转自动扣）；③云端失败回落 edge-tts/local-asr | `feat/P5-voice-pool` | R-013 |
 | R-015 | 多平台池 P6：languageTV 语音接入 + 文档收口 | Trae | 待认领 | SPEC §8 P6——TV 一次真实语音调用落账（project=languageTV）；README/文档更新多平台用法 | 待排 | R-014 |
 | R-016 | 池追加讯飞星辰（新用户 1B token 包 + 8 个限时免费模型；modality 新增 reranker） | Trae | 已验收 | ①面板新增「讯飞星辰」tab（Key/APIPassword 统一入口，加密落盘）；②按 §6 清单录入 9 线路 9 包（Spark 新用户 1B token 到期 2027-01-04 且不开通后付费→到期自动停线；8 个限时免费模型标注 2026-12-31）；③modality=reranker 枚举落地：校验/探针（零额度 Key 校验）/面板徽标，且不进 chat dispatch；④go test 全绿，既有平台行为不变 | `feat/R-016-xfyun-xinghuo` @ `3ad3766`，**用户验收后合入 lingua-ops main @ `ed07132`**（线上 r7 与 main 树一致） | R-013 |
+| R-017 | 池追加硅基流动（语音优先：SenseVoice ASR·免费 / CosyVoice2 TTS·赠金折算 / bge-m3 向量·免费） | Trae | 待验收 | ①面板新增「硅基流动」tab；②3 线路 3 包录入（赠金 ¥16 折算口径与免费档占位标注清晰）；③缺 Key 隔离、既有调度不变；④纯数据录入无代码改动 | lingua-ops 运行时数据（线上 r8）；SPEC §6 已更新 | R-016 |
 
 ---
 

@@ -49,6 +49,14 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 
 ## 交接卡
 
+### [R-017] 池追加硅基流动（语音优先：SenseVoice/CosyVoice2/bge-m3）
+- 状态：**已交付（待验收）**
+- 上游：Trae → 下游：人（验收）
+- 分支 / 工作区：纯数据录入（无代码改动，线上 r8 不变）
+- 内容：provider 硅基流动（openai 兼容）+ 3 线路（SenseVoiceSmall=asr·免费 prio600 / CosyVoice2-0.5B=tts·赠金折算 prio610 / bge-m3=embedding·免费 prio620）+ 3 包；新用户赠金 ¥16（官方 2026 口径），CosyVoice2 折算包 ≤32万字符为上限口径
+- 证据：API 录入 1+3+3 全成；dispatch 实测硅基 3 线隔离（缺 Key）；既有 17 候选不变
+- 备注：①Key 用户自填（面板硅基流动 tab）；②免费档占位日期（2027-12-31/2027-03-04）仅为展示与停线兜底，官方无固定到期；③讯飞 Key 用户已粘贴（星辰 7 条 llm 已进调度，候选 17）；④fish-speech/IndexTTS/免费 LLM 未录，需要时面板补
+
 ### [R-016] 池追加讯飞星辰（新用户 1B token + 8 个限时免费模型；modality 新增 reranker）
 - 状态：**已验收（用户确认，已合入 lingua-ops main @ `ed07132`；origin/main 待推送同步）**
 - 上游：Trae → 下游：无
