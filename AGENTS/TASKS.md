@@ -44,6 +44,7 @@
 | R-013 | 多平台池 P4：治理台 provider 注册表（统一 Key 加密落盘）+ 平台 tab + 全模态测通 + unit/modality 字段 + 火山方舟/百炼/腾讯位数据录入 | Trae | 已验收 | SPEC：`docs/POOL-MULTI-PROVIDER-DESIGN.md` §8 P4——①面板四个平台 tab（腾讯为预留空位）；②方舟/百炼按 §6 清单录入（LLM 2×50万/5×1M、向量 3×50万、图像 2×50张、TTS/ASR 字符·分钟·小时多单位，到期 2027-06-03/2027-02-04）；③统一 Key 加密落盘（v1: 密文、明文不进 git）；④llm 测通实测通、tts/asr 探针消耗≤声明代价、image/3d 默认不真调用；⑤go test 全绿，chat dispatch 行为与 P1 完全一致 | `feat/P4-multi-provider` @ `116dcfd`，**用户验收后合入 lingua-ops main @ `e47f2cb`**（连同 P0 调度排序修复；未 push 远端）。证据：面板 6 tab 浏览器 3 项 PASS；§6+tokenHub 录入 34 线路/32 包全成；统一 Key 密文落盘且重启保持（三平台 Key 均已由用户面板录入）；智谱/方舟/百炼 llm 测通实测 200；方舟语音探针按官方 openspeech 格式实测（结论：语音需独立专属 Key，见 SPEC §6 补充）；dispatch 语义与 P1 一致（非 llm 排除、非 token 观测不扣）；go test 全绿 | R-012 |
 | R-014 | 多平台池 P5：baodian 语音接入（TTS/ASR 可选火山云端线路、走池扣 char/second 额度、unit 上报） | Trae | 待认领 | SPEC §7/§8 P5——①baodian 用火山 TTS 合成真实音频、ASR 转写真实录音；②面板观测到字符/秒数扣减（观测转自动扣）；③云端失败回落 edge-tts/local-asr | `feat/P5-voice-pool` | R-013 |
 | R-015 | 多平台池 P6：languageTV 语音接入 + 文档收口 | Trae | 待认领 | SPEC §8 P6——TV 一次真实语音调用落账（project=languageTV）；README/文档更新多平台用法 | 待排 | R-014 |
+| R-016 | 池追加讯飞星辰（新用户 1B token 包 + 8 个限时免费模型；modality 新增 reranker） | Trae | 待验收 | ①面板新增「讯飞星辰」tab（Key/APIPassword 统一入口，加密落盘）；②按 §6 清单录入 9 线路 9 包（Spark 新用户 1B token 到期 2027-01-04 且不开通后付费→到期自动停线；8 个限时免费模型标注 2026-12-31）；③modality=reranker 枚举落地：校验/探针（零额度 Key 校验）/面板徽标，且不进 chat dispatch；④go test 全绿，既有平台行为不变 | `feat/R-016-xfyun-xinghuo` @ `3ad3766`（待验收） | R-013 |
 
 ---
 

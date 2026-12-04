@@ -49,8 +49,19 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 
 ## 交接卡
 
+### [R-016] 池追加讯飞星辰（新用户 1B token + 8 个限时免费模型；modality 新增 reranker）
+- 状态：**已交付（待验收）**
+- 上游：Trae → 下游：人（验收后合 main）
+- 分支 / 工作区：lingua-ops `feat/R-016-xfyun-xinghuo` @ `3ad3766`（基于 main e47f2cb）；线上已跑 `bin/lingua-ops-0.2.2-r7`（8787）
+- 内容：①provider 讯飞星辰（openai 兼容，spark-api-open.xf-yun.com/v1，Key/APIPassword 待用户面板粘贴）；②9 线路（priority 500-580：spark-x2.6、X2.6-4B/1.7B、X2.5-4B、PaddleOCR-VL-1.6、DeepSeek-OCR、HunyuanOCR=llm；Qwen3-Embedding-8B=embedding；Qwen3-Reranker-8B=**新模态 reranker**）+ 9 包（新用户 1B token 到期 2027-01-04 不开通后付费；8 个限时免费包占位 999.9万 token 到期 2026-12-31）；③modality=reranker：校验/探针（零额度 Key 校验）/面板徽标，永不进 chat dispatch
+- 证据：go vet+test 全绿；前端重构建（index-B_8MZFJt.js）；API 录入 9+9 全成；dispatch 实测星辰 9 线全部隔离（缺 Key）；既有平台行为不变
+- 备注：
+  1. **讯飞 Key（APIPassword）未录**——面板讯飞星辰 tab 统一 Key 入口粘贴后 llm/embedding 线路自动进调度；星辰 MaaS 托管模型（Qwen/Paddle 等）的实际推理 endpoint 若非 spark-api-open 域，需按线路编辑 baseUrl
+  2. 限时免费包的 9,999,999 是**占位额度**（面板可见「免费期平台限速限量」备注），到期停线才是真约束
+  3. 运行时观察（非本任务引入）：zhipu glm-5.3-flashx 因包耗尽/到期已被 R-010 自动停线（设计行为）；tokenHub Key 用户已粘贴，2 条 llm 已进调度
+
 ### [R-013] 多平台池 P4：治理台 provider 注册表 + 平台 tab + 全模态测通
-- 状态：**已验收（用户确认，已合入 lingua-ops main @ `e47f2cb`，含 P0 调度排序修复；未 push 远端）**
+- 状态：**已验收（用户确认，已合入 lingua-ops main @ `e47f2cb`，含 P0 调度排序修复；origin/main 已同步至 `e47f2cb`）**
 - 上游：Trae → 下游：无（P5 语音接入接棒）
 - 分支 / 工作区：`feat/P4-multi-provider` @ `116dcfd` 已合并；线上跑 `bin/lingua-ops-0.2.2-r6`（8787，与 main 树一致）
 - 契约

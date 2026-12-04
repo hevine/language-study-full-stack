@@ -128,6 +128,25 @@
 > （modality 3d，unit=credit 新增枚举值）；到期均为 2027-12-03。credit 单位
 > 与 char/秒 等一样只登记观测、不自动扣减、不参与停线。
 
+### 讯飞星辰（xfyun-xinghuo · openai 兼容 · https://spark-api-open.xf-yun.com/v1 · 2026-12-04 录入）
+
+| 模型 | 类型 | 额度 | unit | modality | 到期 |
+|---|---|---|---|---|---|
+| spark-x2.6 | LLM | 1,000,000,000（新用户赠送，**不开通后付费**） | token | llm | 2027-01-04 |
+| Spark-X2.6-4B / Spark-X2.6-1.7B / Spark-X2.5-4B | LLM | 限时免费（包额度占位 9,999,999，实际以平台限速限量为准） | token | llm | 2026-12-31 |
+| PaddleOCR-VL-1.6 / DeepSeek-OCR / HunyuanOCR | OCR | 限时免费（同上） | token | llm | 2026-12-31 |
+| Qwen3-Embedding-8B | 向量 | 限时免费（同上） | token | embedding | 2026-12-31 |
+| Qwen3-Reranker-8B | 重排序 | 限时免费（同上） | token | **reranker（P4 后新增模态）** | 2026-12-31 |
+
+- **reranker 模态**（R-016）：重排序既非对话也非向量，独立枚举——探针只做
+  零额度 Key/可达性校验（同 image/3d 风格），且永不进入 chat dispatch
+  （调度白名单仍只有 llm/legacy 空值）；
+- 「不开通后付费」语义由 R-010 免费承接：spark-x2.6 的显式包到期/耗尽即
+  停线，不会回落到钱包按量计费；
+- 限时免费包到期（2026-12-31）同样自动停线；
+- Key（讯飞 APIPassword）未录：面板「讯飞星辰」tab 统一 Key 入口粘贴后，
+  llm/embedding 线路自动进调度（reranker 仍仅面板管理）。
+
 ### 平台 Key
 
 - 火山方舟 Key：用户已在对话中提供，**由用户在面板「统一 Key」入口自行粘贴**（明文不过 git、不进日志）；
