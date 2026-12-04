@@ -61,7 +61,12 @@ for (const row of rows) {
   if (!pointId || !hasPoint.get(pointId)) { rejects.push({ id: row.id, reason: '知识点不存在' }); continue; }
 
   const stem = String(row.value.stem ?? '').trim();
-  const options = Array.isArray(row.value.options) ? row.value.options.map((item) => String(item).trim()) : [];
+  const rawOptions = Array.isArray(row.value.options) ? row.value.options.map((item) => String(item).trim()) : [];
+  // 部分模型会给选项加「A. / B、」前缀，前端已单独渲染选项字母，这里统一剥掉避免显示成「A A. xxx」
+  const letterPrefix = /^[A-Da-dＡ-Ｄ][.、．:：)）]\s*/;
+  const options = rawOptions.every((item) => letterPrefix.test(item))
+    ? rawOptions.map((item) => item.replace(letterPrefix, '').trim())
+    : rawOptions;
   const answerIdx = Number(row.value.answerIdx);
   const explanation = String(row.value.explanation ?? '').trim();
   if (stem.length < 8) { rejects.push({ id: row.id, reason: '题干太短' }); continue; }

@@ -48,7 +48,8 @@
 | B-002 | EN 分级词取词池修复：95 个「缺 enhanced 但已有精讲四件套」的词被 pickEnEntries 过滤条件误排除，改为增强层或精讲词库任一覆盖即入池（0 token 代码修复） | Trae | 待验收 | ①typecheck/test 全绿；②跨 5 档位多 seed 取词 600 条 0 空卡；③取词样本含原被排除的精讲词（实测 43/95 入样）；④不生成重复内容、不烧 token | `feat/B-002-en-enhanced` | — |
 | B-003 | 通用批跑器 runTasks：读 tasks JSONL（id/system/user/meta 行协议）→ 并发/限流调 chatJson → 结果 JSONL，断点续跑、失败记账 | Trae | 待验收 | ①中断重跑不重复消耗（跳过已有 ok 行）；②失败记账不中断；③实时输出 token 累计与当前线路；④与 importQuestions 行协议互通（冒烟实测） | `feat/B-003-run-tasks` | B-002 |
 | B-004 | 知识点补题·英语：buildQuestionTasks --lang en → runTasks → importQuestions（三条硬规则照旧）；可补 vocab 1598 + grammar 200 + skill 5 = 1803 点 | Trae | 进行中（补齐链：凌晨网络中断 1783 条秒败已记账，断点重跑 3 轮） | ①en 挂题知识点 17 → ≥800；②抽 20 题人工过质量关；③练习页能取到新题 | `feat/B-004-en-questions` | B-003 |
-| B-005 | 知识点补题·日/韩（预算主力 ~15M tokens）：同管线，ko 优先（挂题率 1.1%）；12-05 到期包耗尽自动停线，不足按 exam_weight 截断 | Trae | 待认领 | ①ko 挂题 ≥2000、ja 挂题 ≥3000；②拒绝率 ≤30% 且不合格题全部记账 | `feat/B-005-jako-questions` | B-004 |
+| B-005 | 知识点补题·日/韩（预算主力 ~15M tokens）：同管线，ko 优先（挂题率 1.1%）；12-05 到期包耗尽自动停线，不足按 exam_weight 截断 | Trae | 进行中（2026-12-04 批跑，语法点优先：ja 2100 / ko 1900 条；按到期包余量自动追加波次） | ①ko 挂题 ≥2000、ja 挂题 ≥3000；②拒绝率 ≤30% 且不合格题全部记账 | 与 B-004 同一工作区 `feat/B-004-en-questions`（批跑产物合流） | B-004 |
+| B-006 | 到期额度收尾：教材生词补释义（1,249 词）+ 内置精读语料库扩充（3 语种各 +8 篇） | Trae | 进行中（2026-12-04 批跑） | ①en 1,008 / ko 241 个缺释义词补齐中文释义+词性+读音；②三语内置精读 12 → 36 篇，typecheck 通过且回退池按天轮换；③产物与 token 消耗写入 HANDOFF | `feat/B-004-en-questions`（同工作区） | — |
 
 ---
 

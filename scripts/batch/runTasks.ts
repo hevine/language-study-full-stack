@@ -115,36 +115,48 @@ async function main(): Promise<void> {
     fs.appendFileSync(outFile, `${JSON.stringify(row)}\n`, 'utf8');
 
   const runOne = async (task: TaskRow): Promise<void> => {
-    const { config } = resolveLlmConfig();
-    if (!config) throw new Error('没有可用的模型线路');
-    const label = `${providerForBaseUrl(config.baseUrl)?.name ?? '自定义'} ${config.usedModel ?? config.model}`;
-    try {
-      const value = await chatJson(
-        config,
-        [
-          { role: 'system', content: task.system },
-          { role: 'user', content: task.user },
-        ],
-        AnyJson,
-        {
-          temperature: task.temperature ?? defaultTemperature,
-          maxTokens: task.maxTokens ?? defaultMaxTokens,
-          retries: 1,
-          tolerant: salvageJson,
-        },
-      );
-      append({ id: task.id, ok: true, value, meta: task.meta });
-      okCount += 1;
-      const usage = config.usage ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
-      runningTokens += usage.totalTokens;
-      console.log(
-        `[${String(okCount + failCount).padStart(4)}/${pending.length}] ok ${task.id} · ${label} · ` +
-          `+${usage.totalTokens} tok（Σ${runningTokens}）`,
-      );
-    } catch (error) {
-      append({ id: task.id, ok: false, meta: task.meta, error: (error as Error).message.slice(0, 300) });
-      failCount += 1;
-      console.warn(`[${String(okCount + failCount).padStart(4)}/${pending.length}] 失败 ${task.id} · ${(error as Error).message.slice(0, 120)}`);
+    // 线路短暂进入冷却（429/换线空窗）时不要直接记账失败，等一下再试，避免一次抖动打残整批
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        const { config } = resolveLlmConfig();
+        if (!config) throw new Error('没有可用的模型线路');
+        const label = `${providerForBaseUrl(config.baseUrl)?.name ?? '自定义'} ${config.usedModel ?? config.model}`;
+        const value = await chatJson(
+          config,
+          [
+            { role: 'system', content: task.system },
+            { role: 'user', content: task.user },
+          ],
+          AnyJson,
+          {
+            temperature: task.temperature ?? defaultTemperature,
+            maxTokens: task.maxTokens ?? defaultMaxTokens,
+            retries: 1,
+            tolerant: salvageJson,
+          },
+        );
+        append({ id: task.id, ok: true, value, meta: task.meta });
+        okCount += 1;
+        const usage = config.usage ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+        runningTokens += usage.totalTokens;
+        console.log(
+          `[${String(okCount + failCount).padStart(4)}/${pending.length}] ok ${task.id} · ${label} · ` +
+            `+${usage.totalTokens} tok（Σ${runningTokens}）`,
+        );
+        return;
+      } catch (error) {
+        const message = (error as Error).message;
+        if (message.includes('没有可用的模型线路') && attempt < maxAttempts) {
+          console.warn(`线路暂不可用，${attempt * 10}s 后重试 ${task.id}（第 ${attempt}/${maxAttempts} 次）`);
+          await sleep(attempt * 10_000);
+          continue;
+        }
+        append({ id: task.id, ok: false, meta: task.meta, error: message.slice(0, 300) });
+        failCount += 1;
+        console.warn(`[${String(okCount + failCount).padStart(4)}/${pending.length}] 失败 ${task.id} · ${message.slice(0, 120)}`);
+        return;
+      }
     }
   };
 

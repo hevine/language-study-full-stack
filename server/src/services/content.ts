@@ -4,6 +4,11 @@ import { JA_LIBRARY } from '../content/library.ja';
 import { JA_LIBRARY_EXTRA } from '../content/library.ja.extra';
 import { KO_LIBRARY } from '../content/library.ko';
 import { KO_LIBRARY_EXTRA } from '../content/library.ko.extra';
+import {
+  EN_LIBRARY_GEN,
+  JA_LIBRARY_GEN,
+  KO_LIBRARY_GEN,
+} from '../content/library.gen';
 import type { ArticlePayload, DayPayload, GeneratedDay, PlanRecord } from '../domain/types';
 import { logger } from '../lib/logger';
 import { listDayContents, saveDayContent, deleteDayContents, type ArticleRecord } from '../repositories/content';
@@ -28,10 +33,10 @@ import { generateArticle, type GenerateArticleResult } from './dayArticle';
 function libraryFallback(plan: PlanRecord, day: GeneratedDay): DayPayload {
   const pool =
     plan.language === 'ja'
-      ? [...JA_LIBRARY, ...JA_LIBRARY_EXTRA]
+      ? [...JA_LIBRARY, ...JA_LIBRARY_EXTRA, ...JA_LIBRARY_GEN]
       : plan.language === 'ko'
-        ? [...KO_LIBRARY, ...KO_LIBRARY_EXTRA]
-        : [...EN_LIBRARY, ...EN_LIBRARY_EXTRA];
+        ? [...KO_LIBRARY, ...KO_LIBRARY_EXTRA, ...KO_LIBRARY_GEN]
+        : [...EN_LIBRARY, ...EN_LIBRARY_EXTRA, ...EN_LIBRARY_GEN];
   const seed = day.weekIndex * 3 + day.dayIndex;
   const intensive = pool[seed % pool.length];
   const extensive = pool[(seed + Math.ceil(pool.length / 2)) % pool.length];

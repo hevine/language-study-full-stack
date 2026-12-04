@@ -49,6 +49,22 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 
 ## 交接卡
 
+### [B-004 / B-005 / B-006] 12-05 到期额度集中燃烧（2026-12-04 下午）
+- 状态：**进行中（后台批跑，自动入库与追加波次）**
+- 背景：智谱 12-05 23:59 到期额度合计 **1675.6 万**（新用户礼包剩 378 万 + 推荐包 1297 万）；flashx 推理包已耗尽并停线。
+- 正在跑的四条产线（均为断点续跑，日志与产物落盘）：
+  1. **英语补题（B-004）**：1803 条（grammar 200 / vocab 1598 / skill 5），`--max-tokens 6000`，结果 `scripts/batch/out/questions-result-en.jsonl`
+  2. **日韩补题（B-005）**：ja 2100（grammar 185 + vocab 1915）、ko 1900（grammar 207 + vocab 1693），语法点优先，结果 `questions-result-ja/ko.jsonl`
+  3. **教材生词补释义（B-006）**：en 1,008 + ko 241 个缺释义词，脚本 `scripts/batch/enrichMaterialWords.ts`（按教材归属 runAsUser，含韩语 usr_5f79…），日志 `/tmp/enrich-words.log`
+  4. **长难句译文补齐（B-001）**：重跑 `pregenSentenceNotes.ts` 只补未入缓存批次，日志 `/tmp/sentence-notes-fill.log`
+  5. **内置精读语料库（B-006）**：`scripts/batch/genLibraryArticles.ts` 三语各 +8 篇 → `server/src/content/library.gen.ts`，`services/content.ts` 已接入回退池；日志 `/tmp/library-gen.log`
+- 关键操作与坑：
+  - 旧 `/tmp/fillup-chain.sh` 会在 kill 后再次拉起 B-004，已连同子进程停止，避免双跑重复烧 token；
+  - 首批 runner 默认 max_tokens 2000 导致「截断→加倍重试」，已统一改为 6000，单题省约 1–2k token；
+  - 导入幂等：`importQuestions.ts` 按内容哈希去重；OLD ok:false 行会留痕但不影响入库。
+- 自动收尾：`/tmp/finish-batches.sh` 在首批进程退出后自动 import 三语结果、按到期包余量追加 2–4 波补题（ja/ko 各 500/波），汇总写入 `/tmp/burn-summary.md`。
+- 待验收：①三语题库与挂题数增量；②抽检 5% 题目质量（已发现少量早期截断解析，需清理后重生成）；③到期包余量归零或低于 60 万。
+
 ### [夜间故障复盘 + 补齐链 v2]（B-001/B-004 凌晨中断）
 - **现象**：~01:00–03:02 CST 本机对外网络中断（7 条线路同时 `fetch failed`，最后错误 03:02:13 CST）。B-001 仍完成 244/366 批（197 批译文不全未入缓存，97 万 tok）；B-004 全量 1783 条在死网下秒败（ok:false 已记账，未产生模型调用费用）。
 - **定责**：本机网络故障，非资源包耗尽（flash 两包仅消耗 ~72 万/1845 万）、非线路熔断（冷却仅 30s，探针实测已恢复）。故障期间调度落到远程池低优先级线路（glm-4.5-air 141K / glm-5-4 41K / hy3 70K / deepseek 40K），均为池内资源包覆盖线路，无按量溢出。
