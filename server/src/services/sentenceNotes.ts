@@ -141,7 +141,7 @@ export async function annotateSentences(language: Language, sentences: string[])
       },
     ],
     TolerantNotes,
-    { temperature: 0.3, maxTokens: 1600, retries: 1 },
+    { temperature: 0.3, maxTokens: 4000, retries: 1, thinking: 'off' },
   );
 
   const items = alignNotes(sentences, raw.items);
