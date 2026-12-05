@@ -141,10 +141,13 @@ const splitSentences = (text: string, language: Language): string[] => {
       // 只留真正的句子：生词表那种「单词＋读音＋词性＋释义」的整行要排掉
       .filter((item) => item.length > 8 && /[。！？]$/.test(item) && !/[①-⑳⓪]/.test(item));
   }
-  return normalized
+  const parts = normalized
     .split(/(?<=[.?!。！？])\s*/)
     .map((item) => item.trim())
     .filter((item) => item.length > 8 && !/[①-⑳⓪]/.test(item));
+  // 整段没有任何句末标点的超长文本（教材里的无标点词表）不是句子，别当难句送翻译
+  if (parts.length <= 1 && normalized.length > 600) return [];
+  return parts;
 };
 
 /** 从章节词条自动生成选词填空题：选项来自同章其它词，答案唯一 */
@@ -224,9 +227,15 @@ export function buildMaterialArticle(params: {
 
 /** 拆句任务：取章节里最长的几句，保留原句做结构分析 */
 export function materialSentences(ctx: MaterialContext, language: Language, limit = 6): string[] {
-  return splitSentences(stripPromo(ctx.unit.body), language)
-    .sort((a, b) => b.length - a.length)
-    .slice(0, limit);
+  const sentences = splitSentences(stripPromo(ctx.unit.body), language);
+  // 极少数单元整段只是「接续：… 释义：… 例句：xxx。」的语法注释，只取例句本身；
+  // 仅限单句场景，避免其它正常单元的切句结果（缓存键）发生变化
+  if (language === 'ja' && sentences.length === 1 && /^(接续|释义|语法|说明)[:：]/.test(sentences[0])) {
+    const index = sentences[0].lastIndexOf('例句：');
+    const example = index >= 0 ? sentences[0].slice(index + 3).trim() : '';
+    if (example.length > 8 && /[。！？]$/.test(example)) return [example];
+  }
+  return sentences.sort((a, b) => b.length - a.length).slice(0, limit);
 }
 
 /** 词汇来源描述，用于任务卡片上的来源说明 */
